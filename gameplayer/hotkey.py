@@ -60,8 +60,8 @@ class GlobalHotkey:
 
     ``set_active(True)`` arms the hotkey (called while a job is running);
     pressing the configured key then invokes ``callback`` from the hook
-    thread. The hook never swallows the key (it always chains to the next
-    hook).
+    thread and swallows that key-down so the game does not also receive it.
+    All other events chain to the next hook.
     """
 
     def __init__(self, vk: int, callback: Callable[[], None]) -> None:
