@@ -59,7 +59,12 @@ class OllamaClient:
         self.timeout_s = float(timeout_s)
         self._client = httpx.Client(
             trust_env=False,
-            timeout=httpx.Timeout(connect=5.0, read=self.timeout_s, write=10.0, pool=5.0),
+            timeout=httpx.Timeout(
+                connect=max(0.1, min(5.0, self.timeout_s)),
+                read=self.timeout_s,
+                write=10.0,
+                pool=5.0,
+            ),
         )
 
     # ------------------------------------------------------------------ lifecycle

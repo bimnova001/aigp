@@ -234,4 +234,7 @@ class GlobalHotkey:
                     self._callback()
                 except Exception:
                     pass
+                # Swallow the hotkey while a job is active so the game does not
+                # also receive the emergency-stop key.
+                return 1
         return _call_next_hook(int(n_code), int(w_param), int(l_param))

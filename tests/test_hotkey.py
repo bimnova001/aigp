@@ -94,7 +94,7 @@ def test_hook_proc_triggers_only_when_active(monkeypatch):
     ptr = ctypes.cast(ctypes.byref(ev), ctypes.c_void_p).value
     hk.set_active(True)
     res = hk.hook_proc(0, WM_KEYDOWN, ptr)
-    assert res == 0
+    assert res == 1  # swallowed while active
     assert triggered == [1]
     # key up: no trigger
     hk.hook_proc(0, WM_KEYUP, ptr)

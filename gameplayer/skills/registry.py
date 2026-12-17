@@ -162,6 +162,10 @@ class SkillRegistry:
     def names(self) -> list[str]:
         return list(self._tools.keys())
 
+    def packs(self) -> list[str]:
+        """All skill-pack names referenced by registered tools, sorted."""
+        return sorted({p for spec in self._tools.values() for p in spec.packs})
+
 
 class SkillContext:
     """Runtime context handed to a skill generator.

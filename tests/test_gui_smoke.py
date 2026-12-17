@@ -1,0 +1,168 @@
+"""GUI smoke tests (offscreen PySide6): construction, pins, compact mode, events."""
+from __future__ import annotations
+
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
+
+from gameplayer.config import load_config
+from gameplayer.gui.main_window import MainWindow
+from gameplayer.models import ActiveIntentInfo
+from tests.fakes import make_frame_image
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    app = QApplication.instance() or QApplication([])
+    yield app
+
+
+@pytest.fixture
+def window(qapp, tmp_path):
+    win = MainWindow(data_dir=tmp_path)
+    yield win
+    try:
+        win._cleanup_job()
+        win.close()
+    except Exception:
+        pass
+
+
+def test_window_constructs_offline_with_builtin_profiles(window, tmp_path):
+    names = [window.profile_combo.itemData(i) for i in range(window.profile_combo.count())]
+    assert "generic" in names
+    assert "minecraft" in names
+    assert window.start_btn.isEnabled() is False
+    assert window.goal_edit.text() == ""
+    assert window.windowTitle() == "AI Game Player"
+    assert (tmp_path / "profiles" / "generic.json").exists()
+    assert (tmp_path / "profiles" / "minecraft.json").exists()
+    # selecting minecraft loads its bindings and extra prompt into the form
+    idx = window.profile_combo.findData("minecraft")
+    window.profile_combo.setCurrentIndex(idx)
+    assert window.prof_id_edit.text() == "minecraft"
+    assert window.binding_edits["forward"].text() == "w"
+    assert window.binding_edits["attack"].text() == "mouse_left"
+    assert "Minecraft" in window.prompt_extra_edit.toPlainText()
+    assert "minecraft" in [name for name, cb in window.pack_checks.items() if cb.isChecked()]
+    window.close()
+
+
+def test_always_on_top_flag_follows_config(window, tmp_path):
+    assert window.cfg.always_on_top is True
+    assert window.pin_btn.isChecked() is True
+    assert bool(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint) is True
+
+    window.pin_btn.setChecked(False)
+    assert bool(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint) is False
+    cfg = load_config(tmp_path / "config.json")
+    assert cfg.always_on_top is False
+    assert window.always_on_top_check.isChecked() is False
+
+    window.always_on_top_check.setChecked(True)
+    assert window.pin_btn.isChecked() is True
+    assert bool(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint) is True
+    assert load_config(tmp_path / "config.json").always_on_top is True
+    window.close()
+
+
+def test_compact_mode_hides_panels_and_restores(window, qapp, tmp_path):
+    window.show()
+    qapp.processEvents()
+    assert window.tabs.isVisible() is True
+    assert window._compact_bar.isVisible() is False
+
+    window._set_compact(True)
+    qapp.processEvents()
+    assert window.tabs.isVisible() is False or window.tabs.isHidden() is True
+    assert window.step_log.isVisible() is False or window.step_log.isHidden() is True
+    assert window.intent_panel.isVisible() is False or window.intent_panel.isHidden() is True
+    assert window._compact_bar.isVisible() is True
+    assert window._compact_bar.isHidden() is False
+    # compact forces always-on-top
+    assert bool(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint) is True
+    cfg = load_config(tmp_path / "config.json")
+    assert cfg.compact_mode is True
+
+    window._set_compact(False)
+    qapp.processEvents()
+    assert window.tabs.isVisible() is True
+    assert window.step_log.isVisible() is True
+    assert window.intent_panel.isVisible() is True
+    assert window._compact_bar.isVisible() is False
+    assert load_config(tmp_path / "config.json").compact_mode is False
+    window.close()
+
+
+def test_step_log_and_intent_chips_update_from_events(window):
+    image = make_frame_image()
+    window._on_event("frame", {"image": image, "step": 1})
+    assert 1 in window._step_frames
+    assert window.preview.has_frame() is True
+
+    window._on_event("model_text", {"step": 1, "text": "I will look around", "duration_ms": 120.0})
+    assert "look around" in window.model_text_label.text()
+
+    window._on_event("tool", {"step": 1, "name": "look", "args": {"dx": -180, "dy": 0}, "result": {"ok": True}})
+    window._on_event("tool", {"step": 1, "name": "jump", "args": {}, "result": {"ok": False, "error": "busy"}})
+    assert window.step_log.count() == 2
+    entries = window.step_log.entries()
+    assert entries[0]["name"] == "look"
+    assert entries[0]["result"]["ok"] is True
+    assert entries[1]["name"] == "jump"
+    assert entries[1]["result"]["ok"] is False
+    assert "look around" in entries[0]["model_text"]
+
+    intents = [
+        ActiveIntentInfo(channel="move", tool="move", args={"direction": "forward"}, age_s=3.2, cap_remaining_s=11.8),
+        ActiveIntentInfo(channel="attack", tool="attack", args={}, age_s=1.1, cap_remaining_s=None),
+    ]
+    window.intent_chips.set_intents(intents)
+    texts = window.intent_chips.texts()
+    assert window.intent_chips.chip_count() == 2
+    assert "move(forward)" in texts[0] and "3.2" in texts[0] and "12" in texts[0]
+    assert "attack()" in texts[1]
+    window.intent_chips.set_intents([])
+    assert window.intent_chips.chip_count() == 0
+    assert "ไม่มี action" in window.intent_chips.texts()[0]
+
+    window._on_event("banner", {"kind": "warn", "text": "ระวัง"})
+    assert window.banner.isHidden() is False
+    assert window.banner.kind() == "warn"
+    window.banner.clear_banner()
+    assert window.banner.isHidden() is True
+
+
+def test_local_url_lists_windows_smoke(window):
+    window.refresh_windows()
+    assert window.window_combo.count() >= 0
+    window.close()
+
+
+def test_profile_edits_are_saved_and_duplicated(window, tmp_path):
+    idx = window.profile_combo.findData("generic")
+    window.profile_combo.setCurrentIndex(idx)
+    window.prof_name_edit.setText("ทดสอบ")
+    assert load_config  # keep import used
+    import json
+
+    saved = json.loads((tmp_path / "profiles" / "generic.json").read_text(encoding="utf-8"))
+    assert saved["name"] == "ทดสอบ"
+    window._on_duplicate_profile()
+    ids = [window.profile_combo.itemData(i) for i in range(window.profile_combo.count())]
+    assert "generic_copy" in ids
+    window.close()
+
+
+def test_advanced_json_apply_updates_profile(window, tmp_path):
+    idx = window.profile_combo.findData("generic")
+    window.profile_combo.setCurrentIndex(idx)
+    window.advanced_edit.setPlainText('{"id": "ignored", "name": "From JSON", "packs": ["generic"], "bindings": {"jump": "space"}}')
+    window._on_apply_json()
+    assert window.prof_name_edit.text() == "From JSON"
+    assert "generic" in [window.profile_combo.itemData(i) for i in range(window.profile_combo.count())]
+    window.close()
