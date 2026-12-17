@@ -1,0 +1,261 @@
+"""Profile form and target-window handlers of the main window."""
+from __future__ import annotations
+
+import json
+import os
+
+from PySide6.QtWidgets import QMessageBox
+
+from ..models import WindowInfo
+from ..profiles import BUILTIN_IDS, BUILTIN_PROFILES, Profile
+from ..winapi import list_windows
+
+
+class ProfilesMixin:
+
+    # ================================================================== profiles
+    def _init_profiles(self) -> None:
+        profiles = self.profile_store.load_all()
+        self.profiles = profiles
+        self.profile_combo.blockSignals(True)
+        self.profile_combo.clear()
+        for p in profiles:
+            self.profile_combo.addItem(p.name, p.id)
+        self.profile_combo.setCurrentIndex(0)
+        self.profile_combo.blockSignals(False)
+        if profiles:
+            self._load_profile_into_form(profiles[0])
+
+    def _current_profile(self) -> Profile | None:
+        pid = self.profile_combo.currentData()
+        if not pid:
+            return None
+        prof = self.profile_store.get(str(pid))
+        if prof is None:
+            for p in BUILTIN_PROFILES():
+                if p.id == pid:
+                    return p
+        return prof
+
+    def _on_profile_selected(self, index: int) -> None:
+        if self._loading_profile or index < 0:
+            return
+        pid = self.profile_combo.itemData(index)
+        if not pid:
+            return
+        prof = self.profile_store.get(str(pid))
+        if prof is not None:
+            self._load_profile_into_form(prof)
+
+    def _load_profile_into_form(self, prof: Profile) -> None:
+        self._loading_profile = True
+        try:
+            self.prof_id_edit.setText(prof.id)
+            self.prof_name_edit.setText(prof.name)
+            self.prof_process_edit.setText(prof.process_match)
+            self.prof_title_edit.setText(prof.title_contains)
+            for name, cb in self.pack_checks.items():
+                cb.setChecked(name in (prof.packs or []))
+            bindings = prof.effective_bindings()
+            for name, edit in self.binding_edits.items():
+                edit.setText(bindings.get(name, ""))
+            idx = self.cursor_combo.findData(prof.cursor_mode)
+            self.cursor_combo.setCurrentIndex(idx if idx >= 0 else 0)
+            self.online_risk_check.setChecked(bool(prof.online_risk))
+            self.allow_raw_keys_check.setChecked(bool(prof.allow_raw_keys))
+            self.prompt_extra_edit.setPlainText(prof.system_prompt_extra or "")
+            self.advanced_edit.setPlainText(json.dumps(prof.to_dict(), ensure_ascii=False, indent=2))
+        finally:
+            self._loading_profile = False
+        self.delete_profile_btn.setEnabled(prof.id not in BUILTIN_IDS)
+
+    def _collect_profile_from_form(self) -> Profile:
+        base = self._current_profile()
+        pid = base.id if base is not None else "generic"
+        bindings: dict[str, str] = {}
+        for name, edit in self.binding_edits.items():
+            value = edit.text().strip().lower()
+            if value:
+                bindings[name] = value
+        packs = [name for name, cb in self.pack_checks.items() if cb.isChecked()]
+        return Profile(
+            id=pid,
+            name=self.prof_name_edit.text().strip() or pid,
+            process_match=self.prof_process_edit.text().strip(),
+            title_contains=self.prof_title_edit.text().strip(),
+            packs=packs,
+            bindings=bindings,
+            cursor_mode=str(self.cursor_combo.currentData() or "captured"),
+            system_prompt_extra=self.prompt_extra_edit.toPlainText(),
+            online_risk=self.online_risk_check.isChecked(),
+            allow_raw_keys=self.allow_raw_keys_check.isChecked(),
+            overrides=dict(base.overrides) if base is not None else {},
+        )
+
+    def _on_profile_form_changed(self, *args: Any) -> None:
+        if self._loading_profile:
+            return
+        prof = self._collect_profile_from_form()
+        self.profile_store.save(prof)
+        idx = self.profile_combo.findData(prof.id)
+        if idx >= 0:
+            self.profile_combo.blockSignals(True)
+            self.profile_combo.setItemText(idx, prof.name)
+            self.profile_combo.blockSignals(False)
+        if not self.advanced_edit.hasFocus():
+            self._loading_profile = True
+            try:
+                self.advanced_edit.setPlainText(json.dumps(prof.to_dict(), ensure_ascii=False, indent=2))
+            finally:
+                self._loading_profile = False
+
+    def _on_save_profile_clicked(self) -> None:
+        prof = self._collect_profile_from_form()
+        self.profile_store.save(prof)
+        idx = self.profile_combo.findData(prof.id)
+        if idx >= 0:
+            self.profile_combo.blockSignals(True)
+            self.profile_combo.setItemText(idx, prof.name)
+            self.profile_combo.blockSignals(False)
+        self.banner.show_banner("success", f"บันทึกโปรไฟล์ '{prof.name}' แล้ว")
+
+    def _reload_profiles(self, select_id: str | None = None) -> None:
+        profiles = self.profile_store.load_all()
+        self.profiles = profiles
+        self.profile_combo.blockSignals(True)
+        self.profile_combo.clear()
+        for p in profiles:
+            self.profile_combo.addItem(p.name, p.id)
+        if select_id is None:
+            select_id = "generic"
+        idx = self.profile_combo.findData(select_id)
+        if idx < 0 and profiles:
+            idx = 0
+        if idx >= 0:
+            self.profile_combo.setCurrentIndex(idx)
+        self.profile_combo.blockSignals(False)
+        if idx >= 0:
+            prof = profiles[idx]
+            self._load_profile_into_form(prof)
+
+    def _on_duplicate_profile(self) -> None:
+        base = self._collect_profile_from_form()
+        existing = {p.id for p in self.profile_store.load_all()}
+        new_id = f"{base.id}_copy"
+        n = 2
+        while new_id in existing:
+            new_id = f"{base.id}_copy{n}"
+            n += 1
+        new_prof = Profile(
+            id=new_id,
+            name=f"{base.name} (สำเนา)",
+            process_match=base.process_match,
+            title_contains=base.title_contains,
+            packs=list(base.packs),
+            bindings=dict(base.bindings),
+            cursor_mode=base.cursor_mode,
+            system_prompt_extra=base.system_prompt_extra,
+            online_risk=base.online_risk,
+            allow_raw_keys=base.allow_raw_keys,
+            overrides=dict(base.overrides),
+        )
+        self.profile_store.save(new_prof)
+        self._reload_profiles(select_id=new_id)
+        self.banner.show_banner("success", f"สร้างโปรไฟล์ '{new_prof.name}' แล้ว")
+
+    def _on_delete_profile(self) -> None:
+        cur = self._current_profile()
+        if cur is None:
+            return
+        if cur.id in BUILTIN_IDS:
+            self.banner.show_banner("warn", "ลบโปรไฟล์ในตัวไม่ได้")
+            return
+        resp = QMessageBox.question(
+            self,
+            "ลบโปรไฟล์",
+            f"ต้องการลบโปรไฟล์ '{cur.name}' ใช่หรือไม่?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if resp != QMessageBox.StandardButton.Yes:
+            return
+        self.profile_store.delete(cur.id)
+        self._reload_profiles(select_id="generic")
+        self.banner.show_banner("info", f"ลบโปรไฟล์ '{cur.name}' แล้ว")
+
+    def _on_apply_json(self) -> None:
+        cur = self._current_profile()
+        pid = cur.id if cur is not None else "generic"
+        try:
+            data = json.loads(self.advanced_edit.toPlainText())
+            if not isinstance(data, dict):
+                raise ValueError("JSON ต้องเป็น object")
+            data["id"] = pid
+            prof = Profile.from_dict(data)
+        except Exception as exc:
+            self.banner.show_banner("error", f"JSON ไม่ถูกต้อง: {exc}")
+            return
+        self.profile_store.save(prof)
+        idx = self.profile_combo.findData(pid)
+        if idx >= 0:
+            self.profile_combo.blockSignals(True)
+            self.profile_combo.setItemText(idx, prof.name)
+            self.profile_combo.blockSignals(False)
+        self._load_profile_into_form(prof)
+        self.banner.show_banner("success", "บันทึกโปรไฟล์จาก JSON แล้ว")
+
+    # ================================================================== windows
+    def refresh_windows(self) -> None:
+        try:
+            windows = list_windows(exclude_pid=os.getpid())
+        except Exception:
+            windows = []
+        self._windows = list(windows)
+        current = self._selected_hwnd()
+        self.window_combo.blockSignals(True)
+        self.window_combo.clear()
+        select_idx = -1
+        for i, info in enumerate(windows):
+            self.window_combo.addItem(info.label(), int(info.hwnd))
+            if current is not None and int(info.hwnd) == current:
+                select_idx = i
+        if windows:
+            self.window_combo.setCurrentIndex(select_idx if select_idx >= 0 else 0)
+        self.window_combo.blockSignals(False)
+        if windows and select_idx < 0:
+            self._on_window_changed(self.window_combo.currentIndex())
+        self._update_controls()
+
+    def refresh_windows_list(self) -> None:
+        self.refresh_windows()
+
+    def _selected_hwnd(self) -> int | None:
+        data = self.window_combo.currentData()
+        if data is None:
+            return None
+        try:
+            return int(data)
+        except (TypeError, ValueError):
+            return None
+
+    def _current_window_info(self) -> WindowInfo | None:
+        hwnd = self._selected_hwnd()
+        if hwnd is None:
+            return None
+        for info in self._windows:
+            if int(info.hwnd) == hwnd:
+                return info
+        return None
+
+    def _on_window_changed(self, index: int) -> None:
+        info = self._current_window_info()
+        if info is not None:
+            try:
+                suggestion = self.profile_store.suggest_for_process(info.process, info.title)
+            except Exception:
+                suggestion = None
+            if suggestion is not None:
+                idx = self.profile_combo.findData(suggestion.id)
+                if idx >= 0 and idx != self.profile_combo.currentIndex():
+                    self.profile_combo.setCurrentIndex(idx)
+        self._update_controls()

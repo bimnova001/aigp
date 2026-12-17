@@ -325,9 +325,13 @@ class Conversation:
             dict(self._goal_msg),
         ]
         steps = max(0, int(history_steps))
-        turns = self._turns[-steps:] if steps > 0 else []
-        img_count = max(0, int(image_history))
-        keep_image_from = len(turns) - img_count if img_count > 0 else len(turns)
+        # The newest turn is the request being made right now: never drop it,
+        # even when history is disabled.
+        turns = self._turns[-steps:] if steps > 0 else self._turns[-1:]
+        # The newest screenshot is the model's only view of the game, so keep it
+        # even when image_history is 0 (0 and 1 both mean "current image only").
+        img_count = max(1, int(image_history))
+        keep_image_from = len(turns) - img_count if turns else 0
         for idx, turn in enumerate(turns):
             keep_images = idx >= keep_image_from
             user = turn["user"]

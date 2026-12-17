@@ -76,7 +76,9 @@ class Orchestrator:
                 intent_max_seconds=float(config.intent_max_seconds),
                 look_max_ms=int(config.look_max_ms),
             )
-        reserved = {config.stop_hotkey.strip().lower()} if getattr(config, "stop_hotkey_enabled", True) and config.stop_hotkey else set()
+        reserved = set()
+        if getattr(config, "stop_hotkey_enabled", True) and config.stop_hotkey:
+            reserved = {config.stop_hotkey.strip().lower()}
         self._executor = Executor(
             registry,
             input_backend,
@@ -741,7 +743,8 @@ class Orchestrator:
                 or self._state != RunState.RUNNING
                 or self._conversation is None
             ):
-                self._conversation.rollback_last_user() if self._conversation is not None else None
+                if self._conversation is not None:
+                    self._conversation.rollback_last_user()
                 return
             self._steps += 1
             step_no = self._steps

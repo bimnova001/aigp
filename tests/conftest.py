@@ -11,6 +11,14 @@ import tkinter as tk
 
 import pytest
 
+if sys.platform == "win32":
+    # The app sets DPI awareness before creating its GUI; tests that compare a
+    # Tk window rectangle with captured pixels need the same physical-pixel
+    # coordinate space.
+    from gameplayer.winapi import enable_dpi_awareness
+
+    enable_dpi_awareness()
+
 
 @pytest.fixture(scope="session")
 def tk_root():

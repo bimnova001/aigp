@@ -99,8 +99,6 @@ if sys.platform == "win32":
         except Exception:
             pass
 
-    enable_dpi_awareness()
-
     def get_foreground_hwnd() -> int:
         return int(_user32.GetForegroundWindow() or 0)
 

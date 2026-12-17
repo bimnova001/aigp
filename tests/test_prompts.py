@@ -209,8 +209,17 @@ def test_conversation_build_trims_history_and_strips_old_images():
     with_two = [m for m in msgs2 if m["role"] == "user" and "images" in m]
     assert {m["content"] for m in with_two} == {"state 10", "state 11"}
 
+    # image_history=0 still sends the newest screenshot (it is the current view,
+    # not history) and history_steps=0 still sends the newest turn.
     msgs0 = conv.build(history_steps=3, image_history=0)
-    assert not any("images" in m for m in msgs0)
+    user0 = [m for m in msgs0 if m["role"] == "user"][1:]
+    assert [m["content"] for m in user0] == ["state 9", "state 10", "state 11"]
+    assert [m["content"] for m in user0 if "images" in m] == ["state 11"]
+
+    msgs_no_history = conv.build(history_steps=0, image_history=1)
+    user_last = [m for m in msgs_no_history if m["role"] == "user"][1:]
+    assert [m["content"] for m in user_last] == ["state 11"]
+    assert "images" in user_last[0]
 
 
 def test_conversation_rollback_last_user_only_when_unanswered():

@@ -20,7 +20,9 @@ if str(ROOT) not in sys.path:
 from gameplayer.capture import CaptureError, MssCapture, WGCCapture, make_capture  # noqa: E402
 from gameplayer.imaging import process_frame  # noqa: E402
 from gameplayer.input_backend import SendInputBackend  # noqa: E402
-from gameplayer.winapi import get_foreground_hwnd, set_foreground_hwnd  # noqa: E402
+from gameplayer.winapi import enable_dpi_awareness, get_foreground_hwnd, set_foreground_hwnd  # noqa: E402
+
+enable_dpi_awareness()
 
 OUT_DIR = ROOT / "smoke_out"
 

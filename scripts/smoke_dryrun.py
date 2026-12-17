@@ -26,7 +26,9 @@ from gameplayer.orchestrator import Orchestrator  # noqa: E402
 from gameplayer.profiles import Profile  # noqa: E402
 from gameplayer.skills.packs import build_registry  # noqa: E402
 from gameplayer.store import RunStore  # noqa: E402
-from gameplayer.winapi import RealForeground, set_foreground_hwnd  # noqa: E402
+from gameplayer.winapi import RealForeground, enable_dpi_awareness, set_foreground_hwnd  # noqa: E402
+
+enable_dpi_awareness()
 
 GOAL = "ทดสอบ: เดินหน้า 1 วินาที"
 

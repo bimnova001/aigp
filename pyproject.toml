@@ -1,3 +1,33 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-game-player"
+description = "Local VLM game-playing desktop app for Windows (Ollama + PySide6)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "PySide6>=6.6",
+    "httpx>=0.27",
+    "Pillow>=10.1",
+    "mss>=9.0",
+    "windows-capture>=1.5; sys_platform == 'win32'",
+]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+aigp = "gameplayer.app:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "gameplayer.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["gameplayer*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
