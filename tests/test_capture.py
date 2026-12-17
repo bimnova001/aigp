@@ -95,3 +95,14 @@ def test_make_capture_prefers_wgc_or_falls_back(tk_window):
         assert frame.image.width > 0 and frame.image.height > 0
     finally:
         cap.close()
+
+
+def test_grab_window_thumbnail_downscales_or_none(tk_window):
+    from gameplayer.capture import grab_window_thumbnail
+
+    root, hwnd = tk_window
+    _pump(root, 0.1)
+    thumb = grab_window_thumbnail(hwnd, max_size=(80, 60))
+    assert thumb is not None
+    assert thumb.width <= 80 and thumb.height <= 60
+    assert grab_window_thumbnail(0) is None

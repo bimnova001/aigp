@@ -6,9 +6,14 @@ import os
 
 from PySide6.QtWidgets import QMessageBox
 
+from PySide6.QtGui import QPixmap
+
+from ..capture import grab_window_thumbnail
 from ..models import WindowInfo
 from ..profiles import BUILTIN_IDS, BUILTIN_PROFILES, Profile
 from ..winapi import list_process_names, list_windows
+from .constants import MAX_WINDOW_THUMBNAILS
+from .widgets import pil_to_pixmap
 
 
 class ProfilesMixin:
@@ -238,6 +243,12 @@ class ProfilesMixin:
         except Exception:
             windows = []
         self._windows = list(windows)
+        thumbs: dict[int, QPixmap] = {}
+        for info in self._windows[:MAX_WINDOW_THUMBNAILS]:
+            image = grab_window_thumbnail(info.hwnd)
+            if image is not None:
+                thumbs[int(info.hwnd)] = pil_to_pixmap(image)
+        self.window_gallery.set_windows(self._windows, thumbs)
         current = self._selected_hwnd()
         self.window_combo.blockSignals(True)
         self.window_combo.clear()
@@ -251,7 +262,21 @@ class ProfilesMixin:
         self.window_combo.blockSignals(False)
         if windows and select_idx < 0:
             self._on_window_changed(self.window_combo.currentIndex())
+        self.window_gallery.select_hwnd(self._selected_hwnd())
         self._update_controls()
+
+    def _on_gallery_window_selected(self, info: WindowInfo) -> None:
+        hwnd = int(info.hwnd)
+        idx = self.window_combo.findData(hwnd)
+        if idx < 0:
+            self.refresh_windows()
+            idx = self.window_combo.findData(hwnd)
+        if idx < 0:
+            return
+        if idx == self.window_combo.currentIndex():
+            self._on_window_changed(idx)
+        else:
+            self.window_combo.setCurrentIndex(idx)
 
     def refresh_windows_list(self) -> None:
         self.refresh_windows()

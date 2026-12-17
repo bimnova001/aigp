@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .widgets import BannerLabel, IntentChips, PreviewLabel, StepLogWidget
+from .widgets import BannerLabel, IntentChips, PreviewLabel, StepLogWidget, WindowGallery
 
 
 class PanelsMixin:
@@ -91,6 +91,25 @@ class PanelsMixin:
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
+
+        # ---- open-window filmstrip with previews (pick the target in one click)
+        self.window_gallery_box = QWidget(panel)
+        gallery_layout = QVBoxLayout(self.window_gallery_box)
+        gallery_layout.setContentsMargins(0, 0, 0, 0)
+        gallery_layout.setSpacing(4)
+        gallery_head = QHBoxLayout()
+        gallery_head.setContentsMargins(0, 0, 0, 0)
+        gallery_head.addWidget(self._section_title("หน้าต่างที่เปิดอยู่"))
+        gallery_head.addStretch(1)
+        self.gallery_refresh_btn = QPushButton("↻", self.window_gallery_box)
+        self.gallery_refresh_btn.setToolTip("รีเฟรชรายการหน้าต่างและภาพตัวอย่าง")
+        self.gallery_refresh_btn.setFixedWidth(32)
+        gallery_head.addWidget(self.gallery_refresh_btn)
+        gallery_layout.addLayout(gallery_head)
+
+        self.window_gallery = WindowGallery(self.window_gallery_box)
+        gallery_layout.addWidget(self.window_gallery)
+        layout.addWidget(self.window_gallery_box)
 
         self.preview = PreviewLabel(panel)
         layout.addWidget(self.preview, 1)

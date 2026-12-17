@@ -63,6 +63,25 @@ class MssCapture(CaptureBackend):
         return None
 
 
+def grab_window_thumbnail(hwnd: int, max_size: tuple[int, int] = (160, 90)) -> Image.Image | None:
+    """Best-effort thumbnail of a window's client area (visible windows only).
+
+    Uses the mss screen copy, so an occluding window can appear in the
+    thumbnail; the gallery is for picking a target, the live preview (WGC)
+    is the accurate view during a run.
+    """
+    capture = MssCapture(hwnd)
+    try:
+        frame = capture.grab()
+    except Exception:
+        return None
+    finally:
+        capture.close()
+    image = frame.image.copy()
+    image.thumbnail(max_size)
+    return image
+
+
 class WGCCapture(CaptureBackend):
     """Captures a single window (even when occluded) with Windows Graphics Capture."""
 

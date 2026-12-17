@@ -6,19 +6,20 @@ from typing import Any
 
 from PIL import Image
 from PySide6.QtCore import QObject, QSize, Qt, Signal
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QListView,
     QPlainTextEdit,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
-from ..models import ActiveIntentInfo
+from ..models import ActiveIntentInfo, WindowInfo
 from ..prompts import format_elapsed
 
 CHANNEL_SYMBOLS = {"move": "▶", "look": "👁", "attack": "⚔", "use": "✋"}
@@ -67,6 +68,75 @@ def pil_to_pixmap(image: Image.Image) -> QPixmap:
     data = rgb.tobytes("raw", "RGB")
     qimg = QImage(data, rgb.width, rgb.height, rgb.width * 3, QImage.Format.Format_RGB888).copy()
     return QPixmap.fromImage(qimg)
+
+
+def _short(text: str, limit: int) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+class WindowGallery(QListWidget):
+    """Horizontal filmstrip of open windows, each with a thumbnail preview."""
+
+    window_selected = Signal(object)  # WindowInfo
+    THUMB_SIZE = QSize(160, 90)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setViewMode(QListView.ViewMode.IconMode)
+        self.setFlow(QListView.Flow.LeftToRight)
+        self.setWrapping(False)
+        self.setResizeMode(QListView.ResizeMode.Adjust)
+        self.setMovement(QListView.Movement.Static)
+        self.setIconSize(self.THUMB_SIZE)
+        self.setGridSize(QSize(196, 136))
+        self.setSpacing(4)
+        self.setUniformItemSizes(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setFixedHeight(156)
+        self.itemClicked.connect(self._on_item_clicked)
+        self._windows: list[WindowInfo] = []
+
+    def set_windows(self, windows: list[WindowInfo], thumbs: dict[int, QPixmap] | None = None) -> None:
+        self._windows = list(windows)
+        thumbs = thumbs or {}
+        self.blockSignals(True)
+        try:
+            self.clear()
+            for info in self._windows:
+                pix = thumbs.get(int(info.hwnd))
+                item = QListWidgetItem(
+                    QIcon(pix) if pix is not None else QIcon(),
+                    f"{_short(info.title, 30)}\n{info.process or '?'}",
+                )
+                item.setData(Qt.ItemDataRole.UserRole, info)
+                item.setToolTip(f"{info.title}\n{info.process} (hwnd {info.hwnd})")
+                self.addItem(item)
+            if not self._windows:
+                placeholder = QListWidgetItem("ไม่พบหน้าต่างที่เปิดอยู่")
+                placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
+                self.addItem(placeholder)
+        finally:
+            self.blockSignals(False)
+
+    def windows(self) -> list[WindowInfo]:
+        return list(self._windows)
+
+    def select_hwnd(self, hwnd: int | None) -> bool:
+        if hwnd is None:
+            return False
+        for i in range(self.count()):
+            info = self.item(i).data(Qt.ItemDataRole.UserRole)
+            if isinstance(info, WindowInfo) and int(info.hwnd) == int(hwnd):
+                self.setCurrentRow(i)
+                return True
+        return False
+
+    def _on_item_clicked(self, item: QListWidgetItem) -> None:
+        info = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(info, WindowInfo):
+            self.window_selected.emit(info)
 
 
 class EventBridge(QObject):

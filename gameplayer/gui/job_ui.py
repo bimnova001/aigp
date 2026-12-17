@@ -30,6 +30,11 @@ class JobMixin:
         state = self._current_state
         has_job = self._has_job()
         self.goal_edit.setReadOnly(has_job)
+        # The target window and profile are fixed for the lifetime of a job.
+        self.window_combo.setEnabled(not has_job)
+        self.profile_combo.setEnabled(not has_job)
+        self.window_gallery.setEnabled(not has_job)
+        self.gallery_refresh_btn.setEnabled(not has_job)
         awaiting = state == "waiting_user" and self._orch is not None
         self.instr_edit.setPlaceholderText("พิมพ์คำตอบให้โมเดล…" if awaiting else "คำสั่งเพิ่มให้โมเดล…")
         self.send_btn.setText("ตอบ" if awaiting else "ส่ง")

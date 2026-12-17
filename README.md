@@ -91,7 +91,7 @@ ollama list
 2. Launch AI Game Player.
 3. In the top bar:
    - **Profile**: pick `Minecraft` or `Generic` (the app suggests a profile from the selected window's process/title).
-   - **Game window**: pick the target window (↻ refreshes). Start is disabled until one is selected.
+   - **Game window**: pick the target window from the dropdown (↻ refreshes) **or click its preview card in the open-window filmstrip above the preview**. Start is disabled until one is selected.
    - **Model**: pick a model with vision + tools (↻ refreshes; you can also type a name and press ↻).
    - **📌 Always on top**: toggle pinning (on by default).
    - **Compact mode**: shrink the window for single-monitor play.
@@ -306,7 +306,7 @@ gameplayer/
   gui/
     theme.py           # dark stylesheet
     constants.py       # UI labels, colours and Thai strings
-    widgets.py         # EventBridge, PreviewLabel, IntentChips, StepLogWidget, StepDetailDialog, BannerLabel
+    widgets.py         # EventBridge, PreviewLabel, WindowGallery, IntentChips, StepLogWidget, StepDetailDialog, BannerLabel
     panels.py          # top bar, preview column, intents/log, compact bar, bottom bar
     settings_tabs.py   # the four configuration tabs
     profiles_ui.py     # profile form + target-window selection + process picker

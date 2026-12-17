@@ -177,6 +177,8 @@ class MainWindow(
         # ---- top bar ----
         self.profile_combo.currentIndexChanged.connect(self._on_profile_selected)
         self.window_combo.currentIndexChanged.connect(self._on_window_changed)
+        self.window_gallery.window_selected.connect(self._on_gallery_window_selected)
+        self.gallery_refresh_btn.clicked.connect(self.refresh_windows)
         self.model_combo.currentIndexChanged.connect(self._on_model_combo_changed)
         self.model_field.editingFinished.connect(self._on_model_field_finished)
         self.refresh_windows_btn.clicked.connect(self.refresh_windows)

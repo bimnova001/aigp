@@ -233,6 +233,7 @@ class EventsMixin:
             self.step_log,
             self.goal_row,
             self.bottom_bar,
+            self.window_gallery_box,
         ):
             widget.setVisible(not compact)
         self._compact_bar.setVisible(compact)

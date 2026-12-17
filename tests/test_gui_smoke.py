@@ -78,12 +78,14 @@ def test_compact_mode_hides_panels_and_restores(window, qapp, tmp_path):
     qapp.processEvents()
     assert window.tabs.isVisible() is True
     assert window._compact_bar.isVisible() is False
+    assert window.window_gallery_box.isVisible() is True
 
     window._set_compact(True)
     qapp.processEvents()
     assert window.tabs.isVisible() is False or window.tabs.isHidden() is True
     assert window.step_log.isVisible() is False or window.step_log.isHidden() is True
     assert window.intent_panel.isVisible() is False or window.intent_panel.isHidden() is True
+    assert window.window_gallery_box.isHidden() is True
     assert window._compact_bar.isVisible() is True
     assert window._compact_bar.isHidden() is False
     # compact forces always-on-top
@@ -96,6 +98,7 @@ def test_compact_mode_hides_panels_and_restores(window, qapp, tmp_path):
     assert window.tabs.isVisible() is True
     assert window.step_log.isVisible() is True
     assert window.intent_panel.isVisible() is True
+    assert window.window_gallery_box.isVisible() is True
     assert window._compact_bar.isVisible() is False
     assert load_config(tmp_path / "config.json").compact_mode is False
     window.close()
@@ -410,4 +413,40 @@ def test_launch_job_restores_focus_before_starting(window, monkeypatch, tmp_path
     assert names.index("restore") < names.index("orch_start") < names.index("start_job")
     assert ("restore", 1234) in calls
     window._cleanup_job()
+    window.close()
+
+
+def test_window_gallery_lists_windows_with_previews(window, monkeypatch):
+    from gameplayer.gui import profiles_ui
+    from gameplayer.models import WindowInfo
+    from tests.fakes import make_frame_image
+
+    wins = [
+        WindowInfo(hwnd=11, title="Notepad A", process="notepad.exe"),
+        WindowInfo(hwnd=22, title="Game B", process="game.exe"),
+    ]
+    monkeypatch.setattr(profiles_ui, "list_windows", lambda exclude_pid=None: wins)
+    monkeypatch.setattr(
+        profiles_ui, "grab_window_thumbnail",
+        lambda hwnd, max_size=(160, 90): make_frame_image(),
+    )
+    window.refresh_windows()
+    gallery = window.window_gallery
+    assert gallery.count() == 2
+    assert [w.hwnd for w in gallery.windows()] == [11, 22]
+    first = gallery.item(0)
+    assert "Notepad A" in first.text() and "notepad.exe" in first.text()
+    assert first.icon().isNull() is False
+    assert first.data(Qt.ItemDataRole.UserRole).hwnd == 11
+
+    # clicking a card selects that window in the combo
+    gallery.setCurrentRow(1)
+    gallery._on_item_clicked(gallery.item(1))
+    assert window._selected_hwnd() == 22
+
+    # empty list shows a non-selectable placeholder
+    monkeypatch.setattr(profiles_ui, "list_windows", lambda exclude_pid=None: [])
+    window.refresh_windows()
+    assert gallery.count() == 1
+    assert gallery.item(0).flags() == Qt.ItemFlag.NoItemFlags
     window.close()

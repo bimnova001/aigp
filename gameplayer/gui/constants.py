@@ -49,3 +49,6 @@ ONLINE_RISK_WARNING = (
 # processed frame is ~1-2 MB, so an unbounded cache would grow without limit
 # during a long run; older steps still have their text, args and result.
 MAX_CACHED_STEP_FRAMES = 60
+# Thumbnails are captured synchronously when the window list refreshes; cap the
+# number of windows so a machine with 100+ windows does not stall the UI thread.
+MAX_WINDOW_THUMBNAILS = 16
