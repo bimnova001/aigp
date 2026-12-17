@@ -527,7 +527,7 @@ class Orchestrator:
         if reason == "focus_lost":
             self._emit("banner", {
                 "kind": "warn",
-                "text": "เกมหยุดชั่วคราวเพราะคุณสลับมาที่แอป — กด เล่นต่อ หรือ ยกเลิก",
+                "text": "เกมไม่มีโฟกัส — กด เล่นต่อ เพื่อคืนโฟกัสให้เกม หรือ ยกเลิก",
             })
         elif reason in ("capture_failed", "model_error", "model_idle") and self._pause_message:
             self._emit("banner", {"kind": "error", "text": self._pause_message})

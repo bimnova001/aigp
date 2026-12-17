@@ -93,6 +93,22 @@ class JobMixin:
             return
         if self._has_job() or self._pending_start is not None:
             return
+        info = self._current_window_info()
+        if info is not None and prof.process_match.strip():
+            wanted = prof.process_match.strip().lower()
+            actual = (info.process or "").strip().lower()
+            if actual and wanted != actual:
+                resp = QMessageBox.question(
+                    self,
+                    "ตรวจสอบหน้าต่างเป้าหมาย",
+                    f"Profile '{prof.name}' ตั้ง process_match = {prof.process_match}\n"
+                    f"แต่หน้าต่างที่เลือกคือ {info.process} ({info.title})\n\n"
+                    "จะเริ่มงานกับหน้าต่างนี้หรือไม่?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if resp != QMessageBox.StandardButton.Yes:
+                    return
         if (prof.online_risk or prof.allow_raw_keys) and prof.id not in self._confirmed_profiles:
             resp = QMessageBox.question(
                 self,
@@ -223,6 +239,13 @@ class JobMixin:
         self.compact_chips_label.setText("ไม่มี action ค้างอยู่")
 
         try:
+            # The user just clicked Start, so the app owns the foreground: hand
+            # it back to the game before the executor starts, otherwise the job
+            # would pause instantly with focus_lost.
+            try:
+                foreground.restore(hwnd)
+            except Exception:
+                pass
             orch.start()
             if hotkey is not None:
                 try:

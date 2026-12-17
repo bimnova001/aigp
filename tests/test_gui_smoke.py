@@ -310,3 +310,104 @@ def test_process_picker_is_searchable_and_fills_from_selected_window(window):
     combo.setEditText("custom.exe")
     assert window._current_profile().process_match == "custom.exe"
     window.close()
+
+
+def test_start_confirms_when_profile_process_differs_from_target_window(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from gameplayer.models import WindowInfo
+
+    asked: list[str] = []
+    answers = [QMessageBox.StandardButton.No]
+
+    def fake_question(parent, title, text, *args, **kwargs):
+        asked.append(text)
+        return answers[0]
+
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(fake_question))
+    window._model_ok = True
+    window._windows = [WindowInfo(hwnd=99, title="Explorer", process="explorer.exe")]
+    window.window_combo.blockSignals(True)
+    window.window_combo.clear()
+    window.window_combo.addItem("Explorer - explorer.exe", 99)
+    window.window_combo.setCurrentIndex(0)
+    window.window_combo.blockSignals(False)
+    window.goal_edit.setText("open notepad")
+    window.prof_process_combo.setEditText("notepad.exe")
+
+    window._on_start()
+    assert len(asked) == 1 and "notepad.exe" in asked[0] and "explorer.exe" in asked[0]
+    assert window._countdown_left == 0
+
+    answers[0] = QMessageBox.StandardButton.Yes
+    window._on_start()
+    # mismatch accepted -> the raw-key risk dialog is next
+    assert len(asked) == 3
+    assert window._countdown_left == 3
+    window._on_cancel_clicked()
+    window.close()
+
+
+def test_launch_job_restores_focus_before_starting(window, monkeypatch, tmp_path):
+    import gameplayer.gui.job_ui as jobmod
+    from gameplayer.config import AppConfig
+    from gameplayer.profiles import Profile
+
+    calls: list[tuple[str, object]] = []
+
+    class FakeForeground:
+        def restore(self, hwnd):
+            calls.append(("restore", hwnd))
+            return True
+
+        def check(self, hwnd):
+            return True
+
+        def exists(self, hwnd):
+            return True
+
+    class FakeOrch:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+        def start(self):
+            calls.append(("orch_start", None))
+
+        def start_job(self, goal):
+            calls.append(("start_job", goal))
+            return True
+
+        def shutdown(self):
+            calls.append(("shutdown", None))
+
+    class FakeCapture:
+        kind = "wgc"
+
+        def close(self):
+            pass
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(jobmod, "RealForeground", FakeForeground)
+    monkeypatch.setattr(jobmod, "Orchestrator", FakeOrch)
+    monkeypatch.setattr(jobmod, "make_capture", lambda hwnd: FakeCapture())
+    monkeypatch.setattr(jobmod, "OllamaClient", FakeClient)
+
+    pending = {
+        "goal": "test",
+        "hwnd": 1234,
+        "title": "Game",
+        "profile": Profile(id="p", name="P"),
+        "config": AppConfig(dry_run=True, stop_hotkey_enabled=False),
+    }
+    window._launch_job(pending)
+    names = [name for name, _ in calls]
+    assert names.index("restore") < names.index("orch_start") < names.index("start_job")
+    assert ("restore", 1234) in calls
+    window._cleanup_job()
+    window.close()
