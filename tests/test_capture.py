@@ -12,28 +12,11 @@ from gameplayer.capture import CaptureError, MssCapture, WGCCapture, make_captur
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 
 
-@pytest.fixture(scope="module")
-def _tk_root():
-    # Tk on this machine cannot create a second interpreter after destroy(),
-    # so all capture tests share one module-scoped root window.
-    root = tk.Tk()
-    root.title("AIGP capture test")
-    root.geometry("320x240+120+120")
-    root.resizable(False, False)
-    root.update_idletasks()
-    root.update()
-    try:
-        yield root
-    finally:
-        try:
-            root.destroy()
-        except Exception:
-            pass
-
-
 @pytest.fixture
-def tk_window(_tk_root):
-    root = _tk_root
+def tk_window(tk_root):
+    # ``tk_root`` comes from tests/conftest.py (one shared Tk interpreter per session).
+    root = tk_root
+    root.title("AIGP capture test")
     root.geometry("320x240+120+120")
     root.configure(bg="#203040")
     root.update_idletasks()

@@ -24,6 +24,9 @@ def qapp():
 @pytest.fixture
 def window(qapp, tmp_path):
     win = MainWindow(data_dir=tmp_path)
+    # Do not let the delayed capability check hit a real Ollama server during
+    # unrelated GUI tests (dedicated tests call refresh_models explicitly).
+    win._caps_timer.stop()
     yield win
     try:
         win._cleanup_job()
@@ -165,4 +168,117 @@ def test_advanced_json_apply_updates_profile(window, tmp_path):
     window._on_apply_json()
     assert window.prof_name_edit.text() == "From JSON"
     assert "generic" in [window.profile_combo.itemData(i) for i in range(window.profile_combo.count())]
+    window.close()
+
+
+def test_refresh_models_enables_start_only_for_vision_tools_model(window):
+    from gameplayer.models import WindowInfo
+    from tests.fake_ollama import FakeOllamaServer
+
+    server = FakeOllamaServer()
+    server.models = [
+        {"name": "textonly:latest", "model": "textonly:latest"},
+        {"name": "vlm:latest", "model": "vlm:latest"},
+    ]
+    server.show_caps = {
+        "textonly:latest": ["completion"],
+        "vlm:latest": ["completion", "vision", "tools"],
+    }
+    try:
+        window.ollama_url_edit.setText(server.base_url)
+        window.cfg.ollama_url = server.base_url
+        window._model_name = "vlm:latest"
+        window.refresh_models()
+        labels = [window.model_combo.itemText(i) for i in range(window.model_combo.count())]
+        assert "vlm:latest" in labels
+        assert "textonly:latest (ไม่มี vision/tools)" in labels
+        assert window._ollama_ok is True
+        assert window._model_ok is True
+        assert "✓" in window.ollama_label.text()
+
+        window._windows = [WindowInfo(hwnd=1234, title="Game", process="game.exe")]
+        window.window_combo.blockSignals(True)
+        window.window_combo.clear()
+        window.window_combo.addItem("Game — game.exe", 1234)
+        window.window_combo.setCurrentIndex(0)
+        window.window_combo.blockSignals(False)
+        window.goal_edit.setText("walk forward")
+        assert window.start_btn.isEnabled() is True
+
+        # choosing a model without vision/tools disables start
+        window.model_combo.setCurrentIndex(window.model_combo.findData("textonly:latest"))
+        assert window._model_ok is False
+        assert window.start_btn.isEnabled() is False
+        window.model_combo.setCurrentIndex(window.model_combo.findData("vlm:latest"))
+        assert window._model_ok is True
+        assert window.start_btn.isEnabled() is True
+
+        # empty goal disables start
+        window.goal_edit.setText("")
+        assert window.start_btn.isEnabled() is False
+        window.goal_edit.setText("walk forward")
+    finally:
+        server.close()
+
+    # unreachable Ollama: graceful failure, start disabled
+    window.ollama_url_edit.setText("http://127.0.0.1:9")
+    window.cfg.ollama_url = "http://127.0.0.1:9"
+    window.refresh_models()
+    assert window._ollama_ok is False
+    assert window._model_ok is False
+    assert "✗" in window.ollama_label.text()
+    assert window.start_btn.isEnabled() is False
+    window.close()
+
+
+def test_start_flow_countdown_can_be_cancelled(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from gameplayer.models import WindowInfo
+
+    answers = [QMessageBox.StandardButton.No]
+    asked: list[str] = []
+
+    def fake_question(parent, title, text, *args, **kwargs):
+        asked.append(text)
+        return answers[0]
+
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(fake_question))
+
+    window._model_ok = True
+    window._windows = []
+    window._on_start()
+    # no window selected → warned, no countdown, no risk dialog
+    assert window._countdown_left == 0
+    assert window.banner.kind() == "warn"
+    assert asked == []
+
+    window._windows = [WindowInfo(hwnd=4321, title="Game", process="game.exe")]
+    window.window_combo.blockSignals(True)
+    window.window_combo.clear()
+    window.window_combo.addItem("Game — game.exe", 4321)
+    window.window_combo.setCurrentIndex(0)
+    window.window_combo.blockSignals(False)
+    window.goal_edit.setText("walk forward")
+
+    # declining the online/raw-key risk confirmation does not start
+    window._on_start()
+    assert len(asked) == 1
+    assert "anti-cheat" in asked[0]
+    assert window._countdown_left == 0
+    assert window._pending_start is None
+
+    # accepting starts the 3-2-1 countdown, which can be cancelled
+    answers[0] = QMessageBox.StandardButton.Yes
+    window._on_start()
+    assert len(asked) == 2
+    assert window._countdown_left == 3
+    assert window._pending_start is not None
+    assert window.goal_edit.isEnabled() is False
+    window._on_countdown_tick()
+    assert window._countdown_left == 2
+    window._on_cancel_clicked()
+    assert window._countdown_left == 0
+    assert window._pending_start is None
+    assert window.goal_edit.isEnabled() is True
     window.close()

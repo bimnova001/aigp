@@ -79,7 +79,20 @@ class FakeOllamaServer:
                     return
                 self._send_json(404, {"error": "not found"})
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        # Binding to port 0 can occasionally fail with WinError 10013 when the OS
+        # hands out a port inside a Hyper-V/WinNAT excluded range; retry with a
+        # fresh ephemeral port in that case.
+        last_exc: OSError | None = None
+        for _ in range(25):
+            try:
+                self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+                break
+            except OSError as exc:
+                last_exc = exc
+                time.sleep(0.05)
+        else:
+            assert last_exc is not None
+            raise last_exc
         self._server.daemon_threads = True
         self._server.fake = self  # type: ignore[attr-defined]
         self._thread = threading.Thread(target=self._server.serve_forever, name="fake-ollama", daemon=True)

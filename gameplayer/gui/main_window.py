@@ -174,7 +174,11 @@ class MainWindow(QMainWindow):
         if self._compact_mode:
             self._set_compact(True)
         self._update_controls()
-        QTimer.singleShot(150, self._update_model_caps)
+        self._caps_timer = QTimer(self)
+        self._caps_timer.setSingleShot(True)
+        self._caps_timer.setInterval(150)
+        self._caps_timer.timeout.connect(self._update_model_caps)
+        self._caps_timer.start()
 
     # ================================================================== UI build
     def _build_ui(self) -> None:
@@ -675,12 +679,7 @@ class MainWindow(QMainWindow):
         self.compact_expand_btn.clicked.connect(lambda: self._set_compact(False))
 
         # ---- game tab (profile form) ----
-        for w in (
-            self.prof_name_edit, self.prof_process_edit, self.prof_title_edit,
-            self.allowed_keys_edit,
-        ):
-            if w is self.allowed_keys_edit:
-                continue
+        for w in (self.prof_name_edit, self.prof_process_edit, self.prof_title_edit):
             w.textChanged.connect(self._on_profile_form_changed)
         for w in self.binding_edits.values():
             w.textChanged.connect(self._on_profile_form_changed)
@@ -709,7 +708,6 @@ class MainWindow(QMainWindow):
         self.step_log.entry_clicked.connect(self._on_step_entry_clicked)
         self.open_runs_btn.clicked.connect(self._on_open_runs)
         self.open_latest_btn.clicked.connect(self._on_open_latest_run)
-
 
     # ================================================================== config
     def _load_config_into_widgets(self) -> None:
@@ -796,7 +794,8 @@ class MainWindow(QMainWindow):
             return
         self._apply_widgets_to_config()
         save_config(self.config_path, self.cfg)
-        self.steps_label.setText(f"ก้าว 0/{int(self.cfg.max_steps)}")
+        if self._orch is None:
+            self.steps_label.setText(f"ก้าว 0/{int(self.cfg.max_steps)}")
 
     def _on_pin_toggled(self, checked: bool) -> None:
         if self._loading_config:
@@ -1802,6 +1801,8 @@ class MainWindow(QMainWindow):
             if resp != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
+        self._caps_timer.stop()
+        self._tick_timer.stop()
         self._stop_countdown()
         orch = self._orch
         if orch is not None:
