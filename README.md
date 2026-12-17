@@ -1,56 +1,60 @@
+<img src="docs/assets/logo.svg" width="96" height="96" alt="AI Game Player logo">
+
 # AI Game Player
 
-แอปเดสก์ท็อป Windows ที่ให้ **VLM ในเครื่องผ่าน Ollama** ดูภาพหน้าต่างเกม → สั่ง tool → แอปส่งคีย์บอร์ด/เมาส์จริงให้เกมเล่นตามเป้าหมายอย่างต่อเนื่อง จนกว่าโมเดลจะเรียก `finish` หรือผู้ใช้หยุด
+A Windows desktop app that lets a **local vision-language model (VLM) via Ollama** watch a game window, call tools, and drive real keyboard/mouse input until it reaches a goal.
 
-- ทำงานกับ **local model ผ่าน Ollama เท่านั้น** (ไม่ส่งภาพออกอินเทอร์เน็ต)
-- แบบ **ต่อเนื่อง**: intent ที่ค้างอยู่ (เช่น เดินหน้า / มอง / โจมตี) ทำงานต่อไประหว่างที่โมเดลกำลังคิด (1–3 วินาที) ไม่ต้องยืนรอ
-- GUI ภาษาไทย ธีมมืด, always-on-top, มี **โหมดย่อ** สำหรับจอเดียว
-- **ปุ่มยกเลิกในแอป + ปุ่มหยุดฉุกเฉิน F9** (global hotkey) ตัดงานทันทีและปล่อยปุ่มทั้งหมด
+- Runs with **local models through Ollama only** — screenshots never leave the machine.
+- **Continuous by design**: active intents (move / look / attack / use) keep running while the model is thinking (1–3 s), so the character never stands idle waiting for the next decision.
+- Thai dark-theme GUI with an always-on-top option and a **compact mode** for single-monitor setups.
+- **Cancel button in the app and an F9 emergency-stop hotkey** (global) that aborts the job immediately and releases every held key.
 
-> ⚠️ **คำเตือน**: แอปนี้ไม่หลบเลี่ยง anti-cheat ใด ๆ การใช้ในเกม online เสี่ยงถูกบล็อก input หรือถูกแบนบัญชี — เป็นความเสี่ยงของผู้ใช้เอง ก่อนเริ่มกับ profile ที่ตั้ง `online_risk` หรือ `allow_raw_keys` แอปจะถามยืนยันและนับถอยหลัง 3 วินาที
-
----
-
-## สารบัญ
-
-1. [ความต้องการของระบบ](#ความต้องการของระบบ)
-2. [การติดตั้งและรัน](#การติดตั้งและรัน)
-3. [เตรียม Ollama และโมเดล](#เตรียม-ollama-และโมเดล)
-4. [ขั้นตอนการใช้งาน](#ขั้นตอนการใช้งาน)
-5. [แท็บตั้งค่าใน GUI](#แท็บตั้งค่าใน-gui)
-6. [โหมดย่อและ always-on-top (จอเดียว)](#โหมดย่อและ-always-on-top-จอเดียว)
-7. [Tool ที่โมเดลเห็น](#tool-ที่โมเดลเห็น)
-8. [Profile และ Pack](#profile-และ-pack)
-9. [ความปลอดภัยและขีดจำกัด](#ความปลอดภัยและขีดจำกัด)
-10. [การแก้ปัญหา](#การแก้ปัญหา)
-11. [โฟลเดอร์ข้อมูลและไฟล์ log](#โฟลเดอร์ข้อมูลและไฟล์-log)
-12. [การรันเทสต์และ smoke script](#การรันเทสต์และ-smoke-script)
-13. [โครงสร้างโปรเจกต์](#โครงสร้างโปรเจกต์)
+> ⚠️ **Warning**: this app does not evade anti-cheat in any way. Using it in online games risks blocked input or an account ban — that risk is yours. Before starting with a profile that has `online_risk` or `allow_raw_keys` set, the app asks for confirmation and counts down 3 seconds.
+>
+> The UI is in Thai; this README is in English.
 
 ---
 
-## ความต้องการของระบบ
+## Contents
 
-- Windows 10/11 (64-bit) แบบ desktop session ปกติ (ไม่ใช่ RDP/headless ที่ไม่มี interactive desktop)
-- Python 3.11 (สร้าง venv อัตโนมัติโดย `run.bat` ถ้ายังไม่มี `.venv`)
-- Ollama รันอยู่ที่เครื่อง (`http://127.0.0.1:11434` โดยค่าเริ่มต้น)
-- โมเดล VLM ที่รองรับ **vision + tools** เช่น `qwen3.5:4b` (ค่าเริ่มต้น), `qwen35-worker:latest`
+1. [Requirements](#requirements)
+2. [Install and run](#install-and-run)
+3. [Ollama and model setup](#ollama-and-model-setup)
+4. [Quick start](#quick-start)
+5. [GUI settings tabs](#gui-settings-tabs)
+6. [Compact mode and always-on-top](#compact-mode-and-always-on-top)
+7. [Tools exposed to the model](#tools-exposed-to-the-model)
+8. [Profiles and skill packs](#profiles-and-skill-packs)
+9. [Safety and limits](#safety-and-limits)
+10. [Troubleshooting](#troubleshooting)
+11. [Data folder and logs](#data-folder-and-logs)
+12. [Tests and smoke scripts](#tests-and-smoke-scripts)
+13. [Project structure](#project-structure)
 
-Dependencies (ดู `requirements.txt`): `PySide6`, `httpx`, `Pillow`, `mss`, `windows-capture`, `pytest`
+---
 
-## การติดตั้งและรัน
+## Requirements
 
-### วิธีที่ง่ายที่สุด
+- Windows 10/11 (64-bit), in a normal interactive desktop session (not RDP/headless without a desktop)
+- Python 3.11 (`run.bat` creates the venv automatically if `.venv` is missing)
+- Ollama running locally (`http://127.0.0.1:11434` by default)
+- A VLM that supports **vision + tools**, e.g. `qwen3.5:4b` (default) or `qwen35-worker:latest`
 
-ดับเบิลคลิก `run.bat` หรือรันจาก command line:
+Dependencies (`requirements.txt`): `PySide6`, `httpx`, `Pillow`, `mss`, `windows-capture`, `pytest`.
+
+## Install and run
+
+### Easiest
+
+Double-click `run.bat`, or from a terminal:
 
 ```bat
 run.bat
 ```
 
-`run.bat` จะสร้าง `.venv` และ `pip install -r requirements.txt` ให้อัตโนมัติถ้ายังไม่มี แล้วเปิดแอป
+`run.bat` creates `.venv` and runs `pip install -r requirements.txt` if needed, then launches the app.
 
-### วิธีทำเอง (manual)
+### Manual
 
 ```powershell
 python -m venv .venv
@@ -58,236 +62,241 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m gameplayer
 ```
 
-> ต้องรันจากโฟลเดอร์รากของโปรเจกต์ (ที่มี `gameplayer/`)
-> ถ้าเกมรันด้วยสิทธิ์ Administrator ให้รันแอปนี้เป็น Administrator ด้วย ไม่อย่างนั้น SendInput จะถูก Windows บล็อกไม่ให้ส่ง input เข้าเกม
-
-## เตรียม Ollama และโมเดล
+Optional: install the package to get the `aigp` command:
 
 ```powershell
-# ติดตั้ง/เปิด Ollama แล้วดึงโมเดล (ตัวอย่าง)
+.\.venv\Scripts\python.exe -m pip install -e .
+aigp
+```
+
+> Run from the project root (the folder containing `gameplayer/`).
+> If the game runs as Administrator, run this app as Administrator too, otherwise Windows blocks `SendInput` from reaching the game.
+
+## Ollama and model setup
+
+```powershell
+# with Ollama installed and running
 ollama pull qwen3.5:4b
-# ตรวจว่ามีโมเดลอะไรบ้าง
 ollama list
 ```
 
-- ในแอป กดปุ่ม ↻ ข้างช่อง "โมเดล" เพื่อตรวจ `GET /api/tags` และ `POST /api/show` (capabilities)
-- โมเดลที่ขาด `vision` หรือ `tools` จะขึ้น suffix `(ไม่มี vision/tools)` และ **ปุ่มเริ่มจะถูกปิด**
-- ปุ่ม `Ollama ✓` (เขียว) = เชื่อมต่อได้; `Ollama ✗` (แดง) = ต่อไม่ได้ (hover ดูสาเหตุ)
-- โมเดลที่ใช้ต้องมี context เพียงพอ — ค่าเริ่มต้น `num_ctx=8192`, `image_width=1024`, `jpeg_quality=80`, `grid_overlay=true` (วาดตารางพิกัด 0–1000 บนภาพให้โมเดลอ้างอิง)
+- In the app, press the ↻ button next to the model field to query `GET /api/tags` and `POST /api/show` (capabilities).
+- Models missing `vision` or `tools` get a `(no vision/tools)` suffix and **the Start button stays disabled**.
+- `Ollama ✓` (green) means reachable; `Ollama ✗` (red) means it is not — hover for the reason.
+- The model needs enough context: defaults are `num_ctx=8192`, `image_width=1024`, `jpeg_quality=80`, `grid_overlay=true` (draws a 0–1000 coordinate grid on the screenshot so the model can reason about positions).
 
-## ขั้นตอนการใช้งาน
+## Quick start
 
-1. **เปิดเกม** ให้เป็นโหมด **Windowed** หรือ **Borderless** (ห้าม Exclusive Fullscreen — จับภาพไม่ได้) แล้วสลับหน้าต่างเกมให้เห็นบนจอ
-2. เปิดแอป AI Game Player
-3. แถวบนสุด:
-   - **Profile**: เลือก `Minecraft` (ถ้าเล่น Minecraft) หรือ `ทั่วไป (Generic)` — ระบบจะ suggest profile ตาม process/title ของหน้าต่างที่เลือก
-   - **หน้าต่างเกม**: เลือกหน้าต่างเป้าหมาย (กด ↻ เพื่อรีเฟรช) — ถ้าไม่เลือก ปุ่มเริ่มจะถูกปิด
-   - **โมเดล**: เลือกโมเดลที่รองรับ vision+tools (กด ↻ รีเฟรช; พิมพ์ชื่อเองในช่องเล็กแล้วกด ↻ ก็ได้)
-   - **📌 อยู่บนสุด**: toggle always-on-top (ค่าเริ่มต้นเปิด)
-   - **โหมดย่อ**: ย่อหน้าต่างเป็นแถบเล็กสำหรับจอเดียว
-4. พิมพ์ **เป้าหมาย** ในช่องกลาง เช่น `หาต้นไม้ 3 ต้นมาสร้างที่พัก` หรือ `เดินหน้าไปเรื่อย ๆ จนครบ 3 วิ แล้วหยุด`
-5. กด **เริ่ม** → มีแบนเนอร์นับถอยหลัง **3-2-1** ("เอามือออกจากเมาส์/คีย์บอร์ด") — กด **ยกเลิก** ระหว่างนับเพื่อหยุดได้
-   - ถ้า profile ตั้ง `online_risk` หรือ `allow_raw_keys` จะมีการถามยืนยันความเสี่ยงก่อน
-6. ระหว่างเล่นดูได้จาก:
-   - **พรีวิวภาพ** ที่ AI เห็น (ภาพ processed + ตารางพิกัด)
-   - **แถบสถานะ**: `● RUNNING ⟳ กำลังคิด…` / `● PAUSED — เหตุผล` / `● WAITING_USER` / `● IDLE`, เวลางาน (นาฬิกาเดินเฉพาะตอน RUNNING), จำนวนก้าว `ก้าว n/max`
-   - **กำลังทำอยู่ (chips)**: intent ที่ค้างในแต่ละ channel เช่น `▶ move(forward) 3.2 วิ / เพดาน 15` + อายุ + เพดานที่เหลือ
-   - **บันทึกแต่ละก้าว**: `#3 00:42 look(dx=-180) ✓` — **คลิกที่แถว** เพื่อเปิด dialog ดูภาพ/ข้อความโมเดล/args/result ของก้าวนั้น
-   - **ข้อความล่าสุดของโมเดล**
-7. การสั่งการระหว่างเล่น:
-   - **ช่องคำสั่งเพิ่ม** + ปุ่ม **ส่ง**: พิมพ์คำสั่งเสริมให้โมเดลก่อนรอบถัดไป
-   - เมื่อสถานะ `WAITING_USER` (โมเดลเรียก `ask_user`): ช่องจะเปลี่ยน placeholder เป็น "พิมพ์คำตอบให้โมเดล…" และปุ่มเป็น **ตอบ** — พิมพ์คำตอบแล้วกดส่ง เกมจะเล่นต่อ
-   - **พัก / เล่นต่อ** (ปุ่มเดียวสลับ): พักที่ขอบ tick ถัดไป → ปล่อยปุ่มทั้งหมด, intent คงอยู่แต่เวลาหยุดเดิน; **เล่นต่อ** จะคืนโฟกัสให้เกมและเล่นต่อจาก intent เดิม
-   - **ยกเลิก** (ปุ่มแดง) หรือ **F9**: ตัดงานทันที ปล่อยปุ่มทั้งหมด กลับ `IDLE` (log ยังเก็บไว้)
-   - **คลิกที่แอประหว่างเล่น** → เกมเสียโฟกัส → เกมหยุดชั่วคราวอัตโนมัติ (`PAUSED — เกมเสียโฟกัส`) + ปล่อยปุ่มทันที → กด **เล่นต่อ** เพื่อคืนโฟกัสเกม
-8. ปุ่มด้านล่าง: **เปิดโฟลเดอร์ runs** / **เปิดโฟลเดอร์รันล่าสุด** สำหรับดู log และภาพย้อนหลัง
-9. ปิดหน้าต่างตอนมีงานอยู่ → จะถามยืนยันก่อนยกเลิกและปิด
+1. **Open the game** in **Windowed** or **Borderless** mode (exclusive fullscreen cannot be captured) and leave it visible.
+2. Launch AI Game Player.
+3. In the top bar:
+   - **Profile**: pick `Minecraft` or `Generic` (the app suggests a profile from the selected window's process/title).
+   - **Game window**: pick the target window (↻ refreshes). Start is disabled until one is selected.
+   - **Model**: pick a model with vision + tools (↻ refreshes; you can also type a name and press ↻).
+   - **📌 Always on top**: toggle pinning (on by default).
+   - **Compact mode**: shrink the window for single-monitor play.
+4. Type a **goal** in the middle field, e.g. `Find 3 trees and build a shelter` or `Walk forward for 3 seconds, then stop`.
+5. Press **Start** → a 3-2-1 countdown banner appears ("hands off the mouse/keyboard"); press **Cancel** during the countdown to abort.
+   - Profiles with `online_risk` or `allow_raw_keys` show a risk confirmation first.
+6. While it plays, watch:
+   - **Preview**: exactly what the model sees (processed frame + coordinate grid).
+   - **Status pill**: `● RUNNING ⟳ thinking…`, `● PAUSED — reason`, `● WAITING_USER`, `● IDLE`, plus the job clock (advances only while RUNNING) and `step n/max`.
+   - **Active intents (chips)**: what is held on each channel, with age and remaining safety cap.
+   - **Step log**: `#3 00:42 look(dx=-180) ✓` — **click a row** to open a dialog with that step's frame, model text, args and result.
+   - **Latest model text**.
+7. Control while playing:
+   - **Extra instruction** field + **Send**: queues an instruction for the next turn.
+   - On `WAITING_USER` (model called `ask_user`) the field becomes "type your answer…" and the button becomes **Answer**.
+   - **Pause / Resume** (one toggle): pause at the next tick, releasing all keys while intents stay alive and the clock freezes; resume refocuses the game and continues.
+   - **Cancel** (red) or **F9**: aborts immediately, releases all keys, returns to `IDLE` (the run log is kept).
+   - **Clicking the app while playing** takes focus from the game → auto-pause (`PAUSED — focus lost`) and all keys are released; press **Resume** to give focus back.
+8. Bottom buttons open the `runs` folder or the latest run.
+9. Closing the window during a job asks for confirmation before cancelling and exiting.
 
-## แท็บตั้งค่าใน GUI
+## GUI settings tabs
 
-ทุกการแก้ไขถูกบันทึกลง `config.json` / `profiles/<id>.json` **ทันที** (ไม่ต้องกด Save ยกเว้นแท็บขั้นสูง)
+Every edit is saved immediately to `config.json` / `profiles/<id>.json` (no Save button, except the Advanced tab).
 
-| แท็บ | เนื้อหา |
+| Tab | Contents |
 |---|---|
-| **เกม & หน้าต่าง** | ชื่อ profile, `process_match`, `title_contains`, packs (checkbox), bindings 9 ปุ่ม (`forward`, `back`, `left`, `right`, `jump`, `sprint`, `attack`, `use`, `interact`), `cursor_mode` (`captured`/`free`), `online_risk`, `allow_raw_keys`, `system_prompt_extra`, ปุ่ม บันทึกโปรไฟล์ / ทำสำเนา / ลบ |
-| **โมเดล** | `ollama_url`, โมเดล, `think` (แนะนำปิด), `temperature`, `num_ctx`, `image_width`, `jpeg_quality`, `grid_overlay`, `history_steps`, `image_history`, `preview_fps` |
-| **ความปลอดภัย** | `max_steps`, `max_job_minutes`, `intent_max_seconds`, `look_max_ms`, `wait_max_seconds`, `cycle_min_delay_ms`, `max_actions_per_turn`, `allowed_keys` (คั่นด้วย comma), `stop_hotkey` (f9/f8/f7/f10–f12), `stop_hotkey_enabled`, `dry_run`, `always_on_top`, `runs_to_keep`, `request_timeout_s` |
-| **ขั้นสูง** | JSON ของ profile ปัจจุบัน — แก้แล้วกด **ใช้ค่า JSON นี้** เพื่อบันทึก (ตรวจ JSON ผิดจะขึ้นแบนเนอร์ error) |
+| **Game & window** | Profile name, `process_match` (**searchable picker of running processes** + ↻ refresh + "use process from selected window"), `title_contains`, packs (checkboxes), 9 bindings (`forward`, `back`, `left`, `right`, `jump`, `sprint`, `attack`, `use`, `interact`), `cursor_mode` (`captured`/`free`), `online_risk`, `allow_raw_keys`, `system_prompt_extra`, Save / Duplicate / Delete |
+| **Model** | `ollama_url`, model, `think` (off recommended), `temperature`, `num_ctx`, `image_width`, `jpeg_quality`, `grid_overlay`, `history_steps`, `image_history`, `preview_fps` |
+| **Safety** | `max_steps`, `max_job_minutes`, `intent_max_seconds`, `look_max_ms`, `wait_max_seconds`, `cycle_min_delay_ms`, `max_actions_per_turn`, `allowed_keys` (comma separated), `stop_hotkey` (f9/f8/f7/f10–f12), `stop_hotkey_enabled`, `dry_run`, `always_on_top`, `runs_to_keep`, `request_timeout_s` |
+| **Advanced** | JSON of the current profile — edit it and press **Apply JSON** to save (invalid JSON shows an error banner) |
 
-**Bindings**: ค่าคือชื่อปุ่ม เช่น `w`, `space`, `shift`, `mouse_left`, `mouse_right` ฯลฯ — ตัวค้ำค่าเริ่มต้นอยู่ใน `profiles.py` (`DEFAULT_BINDINGS`)
+**Bindings**: values are key names such as `w`, `space`, `shift`, `mouse_left`, `mouse_right`; defaults live in `profiles.py` (`DEFAULT_BINDINGS`).
 
-**allowed_keys**: ปุ่มที่ `press_key` / `type_text` อนุญาต (ค่าเริ่มต้น a–z, 0–9, space, shift, ctrl, tab, enter, backspace, esc, up/down/left/right) — **ห้ามใส่ปุ่มอันตราย** เช่น `win`, `alt`, `printscreen`, `hotkey` ไม่มีในรายการ
+**allowed_keys**: keys that `press_key` / `type_text` may use (default a–z, 0–9, space, shift, ctrl, tab, enter, backspace, esc, up/down/left/right). Never add dangerous keys such as `win`, `alt` or `printscreen`.
 
-## โหมดย่อและ always-on-top (จอเดียว)
+## Compact mode and always-on-top
 
-- **โหมดย่อ** (ปุ่ม "โหมดย่อ" หรือเปิดจาก `compact_mode` ใน config): ซ่อนแท็บตั้งค่า/คอลัมน์บันทึกแต่ละก้าว/ช่องเป้าหมาย เหลือ พรีวิวเล็ก + ป้ายสถานะ + เวลา + chips ของ intent + action ล่าสุด + ข้อความโมเดล 1–2 บรรทัด + ปุ่ม [พัก/เล่นต่อ] [ยกเลิก] [ขยายกลับ] ขนาดเริ่มต้น ~420×340
-- โหมดย่อ **บังคับ always-on-top** เสมอ และจำ geometry แยกจากโหมดปกติ (`window_geometry` / `compact_geometry` เป็น base64 ของ `saveGeometry()`)
-- **การดูเฉย ๆ ไม่ทำให้เกมหยุด** — เกมหยุดเมื่อแอปได้โฟกัส (คลิกที่แอป) เท่านั้น
-- ถ้าใช้ capture แบบ **WGC** (ค่าเริ่มต้น) หน้าต่างแอปที่ปักหมุดทับเกมจะ **ไม่ติดไปในภาพที่ AI เห็น**; ถ้า fallback เป็น **mss** (คัดลอกหน้าจอตามพิกัด) หน้าต่างแอปจะติดไปในภาพ — แอปจะขึ้นแบนเนอร์เตือนตอนเริ่ม
+- **Compact mode** (button or `compact_mode` in config) hides the settings tabs, step log and goal row, leaving a small preview + status + time + intent chips + latest action + 1–2 lines of model text + [Pause/Resume] [Cancel] [Expand]. Default size is about 420×340.
+- Compact mode **forces always-on-top** and remembers a separate geometry (`window_geometry` / `compact_geometry`, base64 of `saveGeometry()`).
+- **Just watching does not stop the game** — the game pauses only when the app actually takes focus (you click it).
+- With **WGC** capture (the default), the pinned app window is **not** included in what the model sees. If capture falls back to **mss** (desktop copy), the app window can appear in the screenshot — the app warns you at start.
 
-## Tool ที่โมเดลเห็น
+## Tools exposed to the model
 
-ทุก tool เป็น generic ใช้ได้ทุกเกมผ่าน bindings ของ profile:
+All tools are generic and work with any game through profile bindings:
 
-- **Intent ต่อเนื่อง 4 channel** (มีอายุ + เพดาน `intent_max_seconds` = 15 วิ, สั่งใหม่ทับของเดิมได้):
-  - `move` (ทิศทาง forward/back/left/right + ระยะเวลา)
-  - `look` (กวาดกล้อง relative mouse pixels + ระยะเวลา ≤ `look_max_ms`)
-  - `attack` (hold ปุ่มโจมตี/ขุด)
-  - `use` (hold ปุ่มใช้/วาง)
-- **Momentary 7 ตัว**: `jump`, `interact`, `select_slot`, `press_key`, `type_text`, `scroll`, `click_at` (พิกัด 0–1000 ของภาพที่ย่อแล้ว)
-- **Control 4 ตัว**: `finish` (หยุด intent ทั้งหมด + สรุป), `ask_user` (หยุด intent + ถามผู้ใช้), `stop_all`, `wait` (≤ `wait_max_seconds`; intent เดิมทำงานต่อระหว่างรอ)
-- **Executor 1 ตัว**: `stop` (หยุด intent ตาม channel)
+- **4 continuous intent channels** (each has an age and a safety cap of `intent_max_seconds` = 15 s; a new call replaces the old intent):
+  - `move` (forward/back/left/right + optional sprint/seconds)
+  - `look` (relative mouse camera sweep + duration ≤ `look_max_ms`)
+  - `attack` (hold attack/mine button)
+  - `use` (hold use/place button)
+- **7 momentary actions**: `jump`, `interact`, `select_slot`, `press_key`, `type_text`, `scroll`, `click_at` (0–1000 coordinates of the processed image)
+- **4 control tools**: `finish` (stop all intents + summary), `ask_user` (stop intents + ask the human), `stop_all`, `wait` (≤ `wait_max_seconds`; existing intents keep running while waiting)
+- **1 executor tool**: `stop` (stop the intent on one channel)
 
-รวม **16 tools** สำหรับ generic; profile `minecraft` เพิ่ม `mc_sprint_forward`, `mc_mine` → **18 tools**
+That is **16 tools** for generic profiles; the `minecraft` profile adds `mc_sprint_forward` and `mc_mine` → **18 tools**.
 
-## Profile และ Pack
+## Profiles and skill packs
 
-- **Profile ในตัว 2 ตัว**: `generic` (ทั่วไป) และ `minecraft` (process `javaw.exe`, title มี `Minecraft`, packs `generic` + `minecraft`, แนบ prompt เสริมเรื่องปุ่มมาตรฐาน Minecraft)
-- สร้าง/แก้ profile เองได้ในแท็บ "เกม & หน้าต่าง" (บันทึกอัตโนมัติ), ทำสำเนา, ลบ (ลบ profile ในตัวไม่ได้), หรือแก้ JSON ในแท็บ "ขั้นสูง"
-- `process_match` / `title_contains` ใช้เลือก profile อัตโนมัติเมื่อเลือกหน้าต่าง (`ProfileStore.suggest_for_process`)
-- `system_prompt_extra`: คำแนะนำเฉพาะเกม (ภาษาอังกฤษ) ต่อท้าย system prompt
-- **Pack ของผู้ใช้**: วางไฟล์ `.py` ใน `<data_dir>/packs/` ที่มีฟังก์ชัน `register(registry)` (ไฟล์ที่ขึ้นต้นด้วย `_` จะถูกข้าม; pack ที่ error จะ print คำเตือนแต่ไม่ทำให้แอปพัง) — โหลดตอนเปิดแอป (`build_registry(packs_dir)`)
+- **Two built-in profiles**: `generic` and `minecraft` (process `javaw.exe`, title contains `Minecraft`, packs `generic` + `minecraft`, plus a system-prompt note about default Minecraft controls).
+- Create/edit profiles in the "Game & window" tab (auto-saved), duplicate them, delete them (built-ins cannot be deleted), or edit the JSON in the "Advanced" tab.
+- `process_match` / `title_contains` are used to auto-select a profile when you pick a window (`ProfileStore.suggest_for_process`). The process field is a **searchable list of running processes** (type any part of the name; a ↻ button refreshes it; "use process from selected window" fills it in one click).
+- `system_prompt_extra`: per-game guidance (English) appended to the system prompt.
+- **User packs**: drop a `.py` file into `<data_dir>/packs/` that defines `register(registry)` (files starting with `_` are skipped; a broken pack prints a warning and does not crash the app). Packs are loaded at startup via `build_registry(packs_dir)`.
 
-## ความปลอดภัยและขีดจำกัด
+## Safety and limits
 
-### Cancel / หยุดฉุกเฉิน
-- **ปุ่มยกเลิก** ในแอป และ **F9** (global hotkey ผ่าน `WH_KEYBOARD_LL` hook ในเธรดของตัวเอง ทำงานเฉพาะตอนมีงาน `RUNNING`/`PAUSED`/`WAITING_USER`; เมื่อทำงานจะ **กลืนปุ่ม** ไม่ให้เกมได้รับ)
-- เปลี่ยนปุ่มได้ในแท็บ "ความปลอดภัย" (`f8`, `f7`, `f10`, `f11`, `f12` หรือพิมพ์ชื่อปุ่มเอง) หรือปิดได้ (`stop_hotkey_enabled` — ควรทราบว่าถ้าปิดจะไม่มีปุ่มหยุดฉุกเฉินนอกแอป)
-- ถ้าติดตั้ง hotkey ไม่สำเร็จ (เช่น ปุ่มไม่รู้จัก/ถูกใช้อยู่) จะมีแบนเนอร์เตือนและเล่นต่อโดยไม่มี hotkey
-- Cancel: `stop_all()` → executor ปล่อยทุกปุ่มภายใน 1 tick → supervisor ยกเลิก HTTP stream ที่ค้าง/ทิ้งคำตอบ → กลับ `IDLE`; คิวคำสั่งเพิ่มถูกล้าง; run log ยังเก็บไว้
-- ระหว่าง tick ของ executor (~60 Hz) มี `release_all` ในเส้นทาง exit/atexit และ `finally` ทุกชั้น
+### Cancel / emergency stop
+- **Cancel button** in the app, and **F9** (a global hotkey implemented with a `WH_KEYBOARD_LL` hook on its own thread; active only while a job is RUNNING/PAUSED/WAITING_USER; while active it **swallows** the key so the game does not receive it too).
+- Change the key in the "Safety" tab (`f8`, `f7`, `f10`, `f11`, `f12` or type another name) or disable it (`stop_hotkey_enabled` — note there is then no emergency stop outside the app).
+- If the hotkey cannot be installed (unknown key/already in use), a warning banner appears and play continues without it.
+- Cancel: `stop_all()` → the executor releases every key within one tick → the supervisor aborts the in-flight HTTP stream, discards the answer and returns to `IDLE`; queued instructions are cleared; the run log is kept.
+- Exit paths (`finally` in every layer, `release_all` in the executor) guarantee keys are not left held.
 
-### ค่าเริ่มต้นที่สำคัญ (Global Constraints)
+### Key defaults
 
-| ค่า | ค่าเริ่มต้น | ความหมาย |
+| Setting | Default | Meaning |
 |---|---|---|
-| `ollama_url` | `http://127.0.0.1:11434` | ที่อยู่ Ollama (ต้องเป็น local) |
-| `model` | `qwen3.5:4b` | โมเดล VLM (vision+tools) |
-| `think` | `False` | ปิด thinking ให้เร็วขึ้น |
-| `temperature` | `0.2` | ความนิ่งของคำตอบ |
-| `num_ctx` | `8192` | context ของโมเดล |
-| `image_width` | `1024` | ความกว้างภาพที่ส่ง (ย่อขนาดเท่านั้น ไม่ขยายภาพเล็ก) |
-| `jpeg_quality` | `80` | คุณภาพ JPEG |
-| `grid_overlay` | `True` | ตารางพิกัด 0–1000 บนภาพ |
-| `history_steps` / `image_history` | `8` / `1` | จำนวนประวัติข้อความ / จำนวนภาพย้อนหลัง |
-| `max_steps` | `300` | จำนวนรอบโมเดลสูงสุด |
-| `max_job_minutes` | `30.0` | เวลางานสูงสุด (นาฬิกาเดินเฉพาะ RUNNING) |
-| `intent_max_seconds` | `15.0` | เพดานอายุ intent ต่อรายการ |
-| `look_max_ms` | `5000` | ระยะเวลากวาดกล้องสูงสุด |
-| `wait_max_seconds` | `30.0` | เวลารอสูงสุดของ tool `wait` |
-| `cycle_min_delay_ms` | `300` | ดีเลย์ขั้นต่ำระหว่างรอบโมเดล |
-| `max_actions_per_turn` | `4` | จำนวน action สูงสุดต่อรอบ |
-| `request_timeout_s` | `60.0` | timeout ต่อรอบ HTTP ของโมเดล |
-| `stop_hotkey` / `stop_hotkey_enabled` | `f9` / `True` | ปุ่มหยุดฉุกเฉิน |
-| `preview_fps` | `5` | ความถี่อัปเดตพรีวิว |
-| `dry_run` | `False` | ถ้าเปิด จะใช้ `DryRunInputBackend` (ไม่ส่ง input จริง แค่บันทึก timeline) |
-| `runs_to_keep` | `20` | จำนวนโฟลเดอร์ run ที่เก็บไว้ (run เก่าถูกลบ) |
-| `always_on_top` / `compact_mode` | `True` / `False` | อยู่บนสุด / เริ่มในโหมดย่อ |
+| `ollama_url` | `http://127.0.0.1:11434` | Ollama address (local) |
+| `model` | `qwen3.5:4b` | VLM (vision + tools) |
+| `think` | `False` | Disable thinking for speed |
+| `temperature` | `0.2` | Answer stability |
+| `num_ctx` | `8192` | Model context |
+| `image_width` | `1024` | Sent image width (downscale only, never upscale) |
+| `jpeg_quality` | `80` | JPEG quality |
+| `grid_overlay` | `True` | 0–1000 coordinate grid on the image |
+| `history_steps` / `image_history` | `8` / `1` | Past turns of text / images kept |
+| `max_steps` | `300` | Maximum model turns |
+| `max_job_minutes` | `30.0` | Maximum job time (clock runs only while RUNNING) |
+| `intent_max_seconds` | `15.0` | Safety cap per intent |
+| `look_max_ms` | `5000` | Maximum camera sweep duration |
+| `wait_max_seconds` | `30.0` | Maximum `wait` duration |
+| `cycle_min_delay_ms` | `300` | Minimum delay between model turns |
+| `max_actions_per_turn` | `4` | Maximum tool calls per turn |
+| `request_timeout_s` | `60.0` | Per-turn HTTP timeout |
+| `stop_hotkey` / `stop_hotkey_enabled` | `f9` / `True` | Emergency stop |
+| `preview_fps` | `5` | Preview refresh rate |
+| `dry_run` | `False` | Use `DryRunInputBackend` (record the timeline, send nothing) |
+| `runs_to_keep` | `20` | Run folders kept (older ones are pruned) |
+| `always_on_top` / `compact_mode` | `True` / `False` | Pin window / start compact |
 
-### พฤติกรรมเมื่อผิดพลาด
-- **Ollama ต่อไม่ได้ / ไม่มีโมเดล / ไม่มี vision+tools** → ปุ่มเริ่มถูกปิด + ป้าย Ollama บอกสถานะ
-- **โมเดลตอบแต่ข้อความไม่มี tool call** หรือ **tool ผิด/args ผิด/ปุ่มชนกัน** ติดกัน 3 ครั้ง → พักงาน (`PAUSED — โมเดลไม่สั่งการ` / `โมเดลผิดพลาด`) + แบนเนอร์บอกเหตุผล
-- **จับภาพไม่ได้** (ย่อ/ถูกบัง/Exclusive Fullscreen) ลอง 3 ครั้ง ~300 ms → `PAUSED — จับภาพไม่ได้`
-- **หน้าต่างเกมถูกปิดระหว่างงาน** → `stop_all` + ยกเลิกงาน + แบนเนอร์
-- **หลุดโฟกัส** → `release_all` ทันที + `PAUSED — เกมเสียโฟกัส`
-- **HTTP timeout** → นับเป็น error, ลองใหม่; ติดกัน 3 ครั้ง → พักงาน
-- **intent หมดเพดาน** → ปิด intent + แจ้ง `expired` ให้โมเดลในรอบถัดไป
+### Failure behavior
+- **Ollama unreachable / no model / no vision+tools** → Start is disabled and the Ollama label explains why.
+- **3 consecutive text-only turns or tool errors** → pause (`PAUSED — model idle` / `model error`) with an explanatory banner.
+- **Capture fails** (minimized, occluded, exclusive fullscreen): 3 attempts over ~300 ms → `PAUSED — capture failed`.
+- **Game window closed mid-job** → `stop_all` + job cancelled + banner.
+- **Focus lost** → immediate `release_all` + `PAUSED — focus lost`.
+- **HTTP timeout** → counted as an error and retried; 3 in a row pauses the job.
+- **Intent hits its cap** → intent closed and an `expired` event is shown to the model next turn.
 
-### ข้อจำกัดที่รู้ตัว
-- **Anti-cheat / เกม online**: อาจถูกบล็อก input หรือถูกแบนบัญชี; แอปไม่หลบเลี่ยง
-- **ความเร็ว**: VLM 4B ใช้เวลา ~1–3 วิต่อรอบ (ครั้งแรกอาจนานกว่ารถโหลดโมเดล) — intent ที่ค้างช่วยไม่ให้ตัวละครหยุดนิ่ง แต่เกมที่ต้องหลบ/เล็งและตอบสนองเร็วจะช้ากว่าคน
-- **พิกัด**: โมเดล 4B อาจกะตำแหน่งคลิกไม่แม่น → ใช้ `grid_overlay` ช่วย
-- **v1 ไม่ตรวจจับการขยับเมาส์/คีย์บอร์ดของผู้ใช้** — ระหว่างนับถอยหลัง/เล่น เอามือออกจากอุปกรณ์ (มีแค่คำเตือน)
-- **ไม่มี overlay แยก** — ใช้ always-on-top + โหมดย่อของหน้าต่างหลักแทน
-- **ไม่มีหน้าดูประวัติในแอป** — ดูจากโฟลเดอร์ `runs/` ผ่านปุ่มเปิดโฟลเดอร์
+### Known limitations
+- **Anti-cheat / online games**: input may be blocked or the account banned; the app does not evade anything.
+- **Speed**: a 4B VLM takes ~1–3 s per turn (longer when the model first loads); continuous intents keep the character moving, but reaction-heavy games are slower than a human.
+- **Coordinates**: a 4B model may misjudge click positions → keep `grid_overlay` on.
+- **v1 does not detect human mouse/keyboard activity** during the countdown/play — keep your hands off the devices (there is only a warning).
+- **No separate overlay** — compact mode + always-on-top replaces it.
+- **No in-app history browser** — use the "open runs folder" buttons.
 
-## การแก้ปัญหา
+## Troubleshooting
 
-| อาการ | สาเหตุ/วิธีแก้ |
+| Symptom | Cause / fix |
 |---|---|
-| `Ollama ✗` หรือปุ่มเริ่มถูกปิดเพราะโมเดล | ตรวจว่า `ollama serve`/แอป Ollama รันอยู่ เปิด `http://127.0.0.1:11434/api/tags` ได้ และชื่อโมเดลตรง; กด ↻ รีเฟรช |
-| ขึ้น `(ไม่มี vision/tools)` | โมเดลไม่รองรับภาพหรือ tool calling — ใช้โมเดลเช่น `qwen3.5:4b` |
-| `จับภาพหน้าต่างเกมไม่ได้` | เกมเป็น **Exclusive Fullscreen** → เปลี่ยนเป็น Windowed/Borderless; หน้าต่างถูกย่อ (minimized) → คืนขนาด; เกมสิทธิ์ admin สูงกว่าแอป → รันแอปเป็น admin; ถ้า WGC ใช้ไม่ได้ แอปจะ fallback เป็น mss (ต้องไม่ถูกบัง) |
-| ภาพที่ AI เห็นมีหน้าต่างแอปบังอยู่ | กำลังใช้ mss fallback — ย้าย/ย่อหน้าต่างแอป หรือเปิด WGC (Windows 10 2004+/11) |
-| ส่งคีย์/เมาส์เข้เกมไม่ได้ | รันแอปเป็น Administrator (เกม admin ระดับสูงกว่า); ตรวจว่าเกมอยู่ในโฟกัส; อย่า Exclusive Fullscreen |
-| F9 ไม่ทำงาน / ไม่มีปุ่มหยุดฉุกเฉิน | มีแบนเนอร์เตือนตอนเริ่ม (ปุ่มไม่รู้จัก/ติดตั้ง hook ไม่ได้) — ใช้ปุ่ม **ยกเลิก** ในแอป หรือเปลี่ยนปุ่มในแท็บ "ความปลอดภัย" |
-| เกมหยุดชั่วคราวเองเมื่อคลิกดูสถานะ | เป็นการออกแบบ: การคลิกที่แอประหว่างเล่น = `PAUSED — เกมเสียโฟกัส` + ปล่อยปุ่ม → กด **เล่นต่อ** เพื่อคืนโฟกัสเกม |
-| ข้อความไทยใน console/ไฟล์ log กลายเป็น `?` | เป็นการแสดงผลของ console codepage — ไฟล์ `run.jsonl`/`summary.json` เป็น UTF-8 ถูกต้อง เปิดด้วย editor/เบราว์เซอร์หรือ `Get-Content -Encoding utf8` |
-| เกมช้า/โมเดลตอบช้า | ปิด `think`; ลด `image_width`/`num_ctx`; ใช้ `history_steps` น้อยลง; ครั้งแรกช้าจากการโหลดโมเดล |
-| อยากลองโดยไม่ให้แอปกดปุ่มจริง | เปิด `dry_run` ในแท็บ "ความปลอดภัย" — ใช้ `DryRunInputBackend` บันทึก timeline แทน SendInput |
+| `Ollama ✗` or Start disabled because of the model | Check that Ollama is running and `http://127.0.0.1:11434/api/tags` responds; verify the model name; press ↻ |
+| `(no vision/tools)` suffix | The model lacks image or tool-calling support — use e.g. `qwen3.5:4b` |
+| `Cannot capture the game window` | Exclusive fullscreen → use Windowed/Borderless; minimized → restore; game runs elevated → run the app as Administrator; if WGC is unavailable the app falls back to mss (window must be visible) |
+| The model's view contains the app window | mss fallback is in use — move/shrink the app window, or use WGC (Windows 10 2004+/11) |
+| Keys/mouse do not reach the game | Run as Administrator (the game is more privileged); make sure the game has focus; avoid exclusive fullscreen |
+| F9 does nothing | A warning banner at start means the hook could not be installed or the key is unknown — use the in-app Cancel or pick another key |
+| The game pauses when you click the app | By design: focus loss = auto-pause + key release; press Resume |
+| Thai text shows as `?` in the console | Console codepage only — `run.jsonl` / `summary.json` are valid UTF-8 (open with an editor or `Get-Content -Encoding utf8`) |
+| Slow model / slow game | Turn off `think`; lower `image_width`/`num_ctx`; reduce `history_steps`; the first turn is slow while the model loads |
+| Want to try without real input | Enable `dry_run` in the Safety tab — `DryRunInputBackend` records a timeline instead of calling `SendInput` |
 
-## โฟลเดอร์ข้อมูลและไฟล์ log
+## Data folder and logs
 
-ข้อมูลผู้ใช้อยู่ที่ `%LOCALAPPDATA%\AIGamePlayer\` (เปลี่ยนรากได้ผ่าน `LOCALAPPDATA`; ในเทสต์ใช้ `tmp_path`)
+User data lives in `%LOCALAPPDATA%\AIGamePlayer\` (the root can be changed with `LOCALAPPDATA`; tests use `tmp_path`).
 
 ```
 %LOCALAPPDATA%\AIGamePlayer\
-├── config.json              # ค่า AppConfig ทั้งหมด (บันทึกอัตโนมัติ)
+├── config.json              # the whole AppConfig (auto-saved)
 ├── profiles\
 │   ├── generic.json
 │   ├── minecraft.json
 │   └── <custom>.json
-├── packs\                   # user packs (.py ที่มี register(registry)) — สร้างเองถ้าต้องการ
+├── packs\                   # user packs (.py with register(registry))
 └── runs\
-    └── YYYYMMDD-HHMMSS\     # หนึ่งโฟลเดอร์ต่องาน (ชนชื่อเติม -2, -3)
-        ├── run.jsonl        # log event ทุกอย่าง (start, frame, model, tool, state, ...)
+    └── YYYYMMDD-HHMMSS\      # one folder per job (collisions get -2, -3)
+        ├── run.jsonl        # every event (start, frame, model, tool, state, ...)
         ├── frames\
-        │   └── step_0001.jpg  # ภาพที่ส่งให้โมเดลในแต่ละก้าว
-        └── summary.json     # สถานะจบ, สรุป, จำนวนก้าว, เวลา, goal, profile, model
+        │   └── step_0001.jpg  # the image sent to the model at each step
+        └── summary.json     # final status, summary, steps, elapsed, goal, profile, model
 ```
 
-- เก็บ run ล่าสุด `runs_to_keep` (ค่าเริ่มต้น 20) — run เก่าจะถูกลบตอนเริ่ม run ใหม่ (เฉพาะโฟลเดอร์ที่ชื่อขึ้นต้นด้วยตัวเลข)
-- ในแอปมีปุ่ม **เปิดโฟลเดอร์ runs** และ **เปิดโฟลเดอร์รันล่าสุด**
+- The newest `runs_to_keep` runs (default 20) are kept; older ones are pruned when a new run starts (only folders whose names start with a digit).
+- The app has **Open runs folder** and **Open latest run** buttons.
 
-## การรันเทสต์และ smoke script
+## Tests and smoke scripts
 
-### Unit / Integration tests (ไม่ต้องมีเกมหรือ Ollama จริง — ใช้ fake server/backend)
+### Unit / integration tests (no game or real Ollama needed — fake server/backend)
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-- GUI tests ใช้ `QT_QPA_PLATFORM=offscreen` (ตั้งในไฟล์ `tests/test_gui_smoke.py` ก่อน import PySide6)
-- `tests/test_live_smoke.py` ทดสอบบนเดสก์ท็อปจริง: `SendInputBackend.type_text("hi")` ลง Tk Entry + จับภาพหน้าต่าง Tk 320×240 ด้วย WGC และ mss (skip อัตโนมัติถ้าไม่ใช่ Windows/ไม่มี interactive desktop)
-- `tests/test_hotkey.py` ทดสอบ start/stop hook จริงบนเครื่อง
+- GUI tests use `QT_QPA_PLATFORM=offscreen` (set in `tests/test_gui_smoke.py` before importing PySide6).
+- `tests/test_live_smoke.py` runs on a real desktop: `SendInputBackend.type_text("hi")` into a Tk entry, and Tk-window capture with WGC and mss (auto-skipped when there is no interactive desktop).
+- `tests/test_hotkey.py` starts/stops a real keyboard hook on this machine.
 
-### Manual live smoke (เดสก์ท็อปจริง)
+### Manual live smoke (real desktop)
 
 ```powershell
-# เปิดหน้าต่าง Tk ธรรมดา, จับภาพด้วย mss + WGC (บันทึก smoke_out/mss.jpg, smoke_out/wgc.jpg),
-# ทดสอบ make_capture และ SendInput.type_text ลง Entry → รายงาน PASS/FAIL
+# opens a plain Tk window, captures it with mss + WGC (saves smoke_out/mss.jpg, smoke_out/wgc.jpg),
+# tests make_capture and SendInput.type_text into an Entry -> prints PASS/FAIL
 .\.venv\Scripts\python.exe scripts\smoke_live.py
 ```
 
-### Dry-run กับ Ollama จริง
+### Dry run against real Ollama
 
 ```powershell
-# เปิดหน้าต่าง Tk "Minecraft-like test window", DryRunInputBackend, max_steps=2,
-# โมเดล qwen3.5:4b, เป้าหมาย "ทดสอบ: เดินหน้า 1 วินาที", timeout 90 วิ
+# Tk "Minecraft-like test window", DryRunInputBackend, max_steps=2, model qwen3.5:4b
 .\.venv\Scripts\python.exe scripts\smoke_dryrun.py qwen3.5:4b
 ```
 
-รายงานผล: steps, tool ที่โมเดลเรียก, latency ต่อเทิร์น, สถานะจบ, จำนวน dry-run timeline event และตรวจว่า `runs/<ts>/run.jsonl` + `frames/` ถูกเขียน
+It reports steps, the tools the model called, per-turn latency, final status, the dry-run timeline size, and verifies that `runs/<ts>/run.jsonl` + `frames/` were written.
 
-## โครงสร้างโปรเจกต์
+## Project structure
 
 ```
 gameplayer/
-  app.py               # entry point QApplication + MainWindow
+  app.py               # QApplication + MainWindow entry point
   __main__.py          # python -m gameplayer
   config.py            # AppConfig, load/save, data_dir
   profiles.py          # Profile, ProfileStore, BUILTIN_PROFILES, DEFAULT_BINDINGS
-  winapi.py            # Win32 ctypes: list_windows, foreground, SendInput helpers, hotkey vk
+  winapi.py            # Win32 ctypes: windows, processes, foreground, DPI, hotkey VK
   input_backend.py     # SendInputBackend, DryRunInputBackend
   capture.py           # WGCCapture, MssCapture, make_capture
   imaging.py           # process_frame (resize + grid overlay + JPEG)
-  ollama.py            # OllamaClient (stream /api/chat, /api/tags, /api/show, ยกเลิก stream ได้)
+  ollama.py            # OllamaClient (streamed /api/chat, /api/tags, /api/show, cancel)
   prompts.py           # system prompt, tool schemas, state text, Conversation
-  executor.py          # tick ~60Hz, intent ต่อ channel, momentary actions, release_all
+  executor.py          # ~60 Hz tick, per-channel intents, momentary actions, release_all
   orchestrator.py      # worker thread: state machine, turn loop, control tools, limits, events
   hotkey.py            # GlobalHotkey (WH_KEYBOARD_LL)
   store.py             # RunStore / RunWriter (runs/<ts>/run.jsonl, frames, summary.json)
-  models.py            # WindowInfo, ActiveIntentInfo, RunState, ...
+  models.py            # WindowInfo, ActiveIntentInfo, RunState, Frame, Rect
   skills/
     registry.py        # SkillRegistry, ToolSpec, validation, schema generation
     builtin.py         # 11 generic tools
@@ -296,12 +305,23 @@ gameplayer/
       minecraft.py     # mc_sprint_forward, mc_mine
   gui/
     theme.py           # dark stylesheet
+    constants.py       # UI labels, colours and Thai strings
     widgets.py         # EventBridge, PreviewLabel, IntentChips, StepLogWidget, StepDetailDialog, BannerLabel
-    main_window.py     # MainWindow (แท็บตั้งค่า, พรีวิว, ปุ่มควบคุม, โหมดย่อ, start flow, events)
-tests/                 # pytest (unit + integration + gui smoke + live smoke)
+    panels.py          # top bar, preview column, intents/log, compact bar, bottom bar
+    settings_tabs.py   # the four configuration tabs
+    profiles_ui.py     # profile form + target-window selection + process picker
+    models_ui.py       # Ollama model discovery/selection
+    job_ui.py          # start flow, run controls, cleanup
+    events_ui.py       # orchestrator events, tick refresh, compact mode, close
+    main_window.py     # MainWindow: construction, signal wiring, config sync
+tests/                 # pytest (unit + integration + GUI smoke + live smoke)
 scripts/
   smoke_live.py        # manual live smoke (capture + SendInput)
-  smoke_dryrun.py      # dry-run กับ Ollama จริง
-run.bat                # สร้าง venv ถ้าจำเป็นแล้วรันแอป
-docs/superpowers/      # design spec + implementation plan
+  smoke_dryrun.py      # dry run against real Ollama
+docs/
+  assets/logo.svg      # project logo
+  superpowers/         # design spec + implementation plan
+run.bat                # create the venv if needed, then launch the app
+pyproject.toml         # package metadata, dependencies, aigp entry point, pytest config
+requirements.txt       # pinned direct dependencies
 ```

@@ -282,3 +282,31 @@ def test_start_flow_countdown_can_be_cancelled(window, monkeypatch):
     assert window._pending_start is None
     assert window.goal_edit.isEnabled() is True
     window.close()
+
+
+def test_process_picker_is_searchable_and_fills_from_selected_window(window):
+    from PySide6.QtCore import Qt
+
+    from gameplayer.models import WindowInfo
+
+    combo = window.prof_process_combo
+    assert combo.isEditable() is True
+    completer = combo.completer()
+    assert completer is not None
+    assert completer.caseSensitivity() == Qt.CaseSensitivity.CaseInsensitive
+    assert completer.filterMode() == Qt.MatchFlag.MatchContains
+
+    window._windows = [WindowInfo(hwnd=777, title="Game", process="game.exe")]
+    window.window_combo.blockSignals(True)
+    window.window_combo.clear()
+    window.window_combo.addItem("Game - game.exe", 777)
+    window.window_combo.setCurrentIndex(0)
+    window.window_combo.blockSignals(False)
+    window._on_fill_process_from_window()
+    assert combo.currentText() == "game.exe"
+    assert window.banner.kind() == "success"
+
+    # typing a process name is saved into the profile like before
+    combo.setEditText("custom.exe")
+    assert window._current_profile().process_match == "custom.exe"
+    window.close()

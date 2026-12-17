@@ -11,6 +11,7 @@ from gameplayer.winapi import (
     client_rect_on_screen,
     hotkey_name_to_vk,
     is_window,
+    list_process_names,
     list_windows,
 )
 
@@ -52,3 +53,12 @@ def test_real_foreground_fake_hwnd():
     assert fg.exists(0) is False
     assert fg.check(0) is False
     assert fg.restore(0) is False
+
+
+def test_list_process_names_is_unique_sorted_and_contains_this_process():
+    names = list_process_names()
+    assert isinstance(names, list)
+    assert names == sorted(set(names), key=str.lower)
+    assert all(isinstance(n, str) and n for n in names)
+    # the test runner itself must be visible in the process snapshot
+    assert any(n.lower().startswith("python") for n in names)

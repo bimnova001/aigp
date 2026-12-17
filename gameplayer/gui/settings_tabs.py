@@ -5,6 +5,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QCompleter,
     QDoubleSpinBox,
     QFormLayout,
     QFrame,
@@ -72,14 +73,40 @@ class SettingsTabsMixin:
         self.prof_id_edit = QLineEdit(page)
         self.prof_id_edit.setReadOnly(True)
         self.prof_name_edit = QLineEdit(page)
-        self.prof_process_edit = QLineEdit(page)
-        self.prof_process_edit.setPlaceholderText("เช่น javaw.exe")
+        # Searchable process picker: an editable combo whose completer matches
+        # anywhere in the name, so typing "java" finds javaw.exe.
+        self.prof_process_combo = QComboBox(page)
+        self.prof_process_combo.setEditable(True)
+        self.prof_process_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.prof_process_combo.setMaxVisibleItems(20)
+        self.prof_process_combo.lineEdit().setPlaceholderText("ค้นหา process เช่น javaw.exe")
+        self.prof_process_combo.setToolTip(
+            "พิมพ์เพื่อค้นหา process ที่กำลังรันอยู่ หรือเลือกจากรายการ (เว้นว่าง = ใช้กับทุกเกม)"
+        )
+        completer = QCompleter(self.prof_process_combo.model(), self.prof_process_combo)
+        completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self.prof_process_combo.setCompleter(completer)
+        self.prof_process_refresh_btn = QPushButton("↻", page)
+        self.prof_process_refresh_btn.setToolTip("รีเฟรชรายการ process ที่กำลังรัน")
+        self.prof_process_refresh_btn.setFixedWidth(32)
+        proc_row = QWidget(page)
+        proc_layout = QHBoxLayout(proc_row)
+        proc_layout.setContentsMargins(0, 0, 0, 0)
+        proc_layout.setSpacing(4)
+        proc_layout.addWidget(self.prof_process_combo, 1)
+        proc_layout.addWidget(self.prof_process_refresh_btn)
         self.prof_title_edit = QLineEdit(page)
-        self.prof_title_edit.setPlaceholderText("เช่น Minecraft")
+        self.prof_title_edit.setPlaceholderText("เช่น Minecraft (optional)")
+        self.prof_title_edit.setToolTip("ตัวกรองเพิ่มเติม: ต้องเป็นส่วนหนึ่งของชื่อหน้าต่าง (ไม่สนตัวพิมพ์เล็ก/ใหญ่)")
+        self.use_window_btn = QPushButton("ใช้ process จากหน้าต่างที่เลือก", page)
+        self.use_window_btn.setToolTip("เติม process_match ให้ตรงกับหน้าต่างเกมที่เลือกแถวบนสุด")
         form.addRow("ID", self.prof_id_edit)
         form.addRow("ชื่อ profile", self.prof_name_edit)
-        form.addRow("process_match", self.prof_process_edit)
+        form.addRow("process_match", proc_row)
         form.addRow("title_contains", self.prof_title_edit)
+        form.addRow("", self.use_window_btn)
         layout.addLayout(form)
 
         layout.addWidget(self._section_title("Packs (ชุด tool)"))

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QMessageBox
 
 from ..models import WindowInfo
 from ..profiles import BUILTIN_IDS, BUILTIN_PROFILES, Profile
-from ..winapi import list_windows
+from ..winapi import list_process_names, list_windows
 
 
 class ProfilesMixin:
@@ -25,6 +25,33 @@ class ProfilesMixin:
         self.profile_combo.blockSignals(False)
         if profiles:
             self._load_profile_into_form(profiles[0])
+        self._refresh_process_choices()
+
+    def _refresh_process_choices(self) -> None:
+        """Repopulate the searchable process picker, keeping the typed value."""
+        current = self.prof_process_combo.currentText().strip()
+        try:
+            names = list_process_names()
+        except Exception:
+            names = []
+        self.prof_process_combo.blockSignals(True)
+        try:
+            self.prof_process_combo.clear()
+            self.prof_process_combo.addItems(names)
+            self.prof_process_combo.setCurrentText(current)
+        finally:
+            self.prof_process_combo.blockSignals(False)
+
+    def _on_fill_process_from_window(self) -> None:
+        info = self._current_window_info()
+        if info is None:
+            self.banner.show_banner("warn", "เลือกหน้าต่างเกมด้านบนก่อน")
+            return
+        if not info.process:
+            self.banner.show_banner("warn", "อ่านชื่อ process ของหน้าต่างนี้ไม่ได้")
+            return
+        self.prof_process_combo.setCurrentText(info.process)
+        self.banner.show_banner("success", f"ใส่ process_match = {info.process} แล้ว")
 
     def _current_profile(self) -> Profile | None:
         pid = self.profile_combo.currentData()
@@ -52,7 +79,7 @@ class ProfilesMixin:
         try:
             self.prof_id_edit.setText(prof.id)
             self.prof_name_edit.setText(prof.name)
-            self.prof_process_edit.setText(prof.process_match)
+            self.prof_process_combo.setCurrentText(prof.process_match)
             self.prof_title_edit.setText(prof.title_contains)
             for name, cb in self.pack_checks.items():
                 cb.setChecked(name in (prof.packs or []))
@@ -81,7 +108,7 @@ class ProfilesMixin:
         return Profile(
             id=pid,
             name=self.prof_name_edit.text().strip() or pid,
-            process_match=self.prof_process_edit.text().strip(),
+            process_match=self.prof_process_combo.currentText().strip(),
             title_contains=self.prof_title_edit.text().strip(),
             packs=packs,
             bindings=bindings,

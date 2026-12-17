@@ -24,6 +24,20 @@ if sys.platform == "win32":
     class _POINT(ctypes.Structure):
         _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG)]
 
+    class _PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_void_p),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * 260),
+        ]
+
     _WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
     _user32.GetForegroundWindow.argtypes = ()
@@ -76,6 +90,12 @@ if sys.platform == "win32":
     _kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
     _kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
     _kernel32.CloseHandle.restype = wintypes.BOOL
+    _kernel32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    _kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    _kernel32.Process32FirstW.argtypes = (wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W))
+    _kernel32.Process32FirstW.restype = wintypes.BOOL
+    _kernel32.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W))
+    _kernel32.Process32NextW.restype = wintypes.BOOL
 
     if _dwmapi is not None:
         _dwmapi.DwmGetWindowAttribute.argtypes = (wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
@@ -86,6 +106,8 @@ if sys.platform == "win32":
     _DWMWA_CLOAKED = 14
     _SW_RESTORE = 9
     _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    _TH32CS_SNAPPROCESS = 0x00000002
+    _INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
     def enable_dpi_awareness() -> None:
         """Make screen coordinates physical pixels (right for capture + absolute clicks)."""
@@ -233,6 +255,29 @@ if sys.platform == "win32":
         finally:
             _kernel32.CloseHandle(handle)
 
+    def list_process_names() -> list[str]:
+        """Names of running processes (e.g. ``javaw.exe``), unique and sorted.
+
+        Used by the GUI to offer a searchable process picker instead of making
+        the user type an executable name from memory.
+        """
+        snap = _kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+        if not snap or int(snap) == int(_INVALID_HANDLE_VALUE):
+            return []
+        entry = _PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+        names: set[str] = set()
+        try:
+            ok = _kernel32.Process32FirstW(snap, ctypes.byref(entry))
+            while ok:
+                exe = str(entry.szExeFile)
+                if exe:
+                    names.add(exe)
+                ok = _kernel32.Process32NextW(snap, ctypes.byref(entry))
+        finally:
+            _kernel32.CloseHandle(snap)
+        return sorted(names, key=str.lower)
+
     def _is_cloaked(hwnd: int) -> bool:
         if _dwmapi is None:
             return False
@@ -337,6 +382,9 @@ else:  # pragma: no cover - non-Windows fallback stubs
         return ""
 
     def list_windows(exclude_pid: int | None = None) -> list[WindowInfo]:
+        return []
+
+    def list_process_names() -> list[str]:
         return []
 
     def hotkey_name_to_vk(name: str) -> int | None:

@@ -185,8 +185,11 @@ class MainWindow(
         self.compact_expand_btn.clicked.connect(lambda: self._set_compact(False))
 
         # ---- game tab (profile form) ----
-        for w in (self.prof_name_edit, self.prof_process_edit, self.prof_title_edit):
+        for w in (self.prof_name_edit, self.prof_title_edit):
             w.textChanged.connect(self._on_profile_form_changed)
+        self.prof_process_combo.editTextChanged.connect(self._on_profile_form_changed)
+        self.prof_process_refresh_btn.clicked.connect(self._refresh_process_choices)
+        self.use_window_btn.clicked.connect(self._on_fill_process_from_window)
         for w in self.binding_edits.values():
             w.textChanged.connect(self._on_profile_form_changed)
         for cb in self.pack_checks.values():
