@@ -245,6 +245,33 @@ def test_finish_stops_all_intents_and_emits_done_summary(make_orch, server):
     assert hotkey.active_history[-1] is False
 
 
+def test_snapshot_does_not_wait_for_busy_orchestrator_lock(make_orch):
+    ns = make_orch()
+    orch = ns.orch
+    # Prime the cached snapshot through the normal (uncontended) path.
+    assert orch.snapshot()["state"] == "idle"
+    acquired = threading.Event()
+    release = threading.Event()
+
+    def hold_lock():
+        with orch._cv:
+            acquired.set()
+            release.wait(1.0)
+
+    holder = threading.Thread(target=hold_lock, daemon=True)
+    holder.start()
+    try:
+        assert acquired.wait(0.5)
+        started = time.monotonic()
+        snap = orch.snapshot()
+        elapsed = time.monotonic() - started
+        assert snap["state"] == "idle"
+        assert elapsed < 0.1
+    finally:
+        release.set()
+        holder.join(1.0)
+
+
 def test_ask_user_stops_intents_freezes_clock_then_continues_with_answer(make_orch, server):
     ns = make_orch(
         config=AppConfig(cycle_min_delay_ms=50),

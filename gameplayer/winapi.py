@@ -139,6 +139,7 @@ if sys.platform == "win32":
     _SWP_NOMOVE = 0x0002
     _SWP_NOACTIVATE = 0x0010
     _SWP_NOOWNERZORDER = 0x0200
+    _SWP_ASYNCWINDOWPOS = 0x4000
     _GWL_EXSTYLE = -20
     _WS_EX_TOPMOST = 0x00000008
     _GA_ROOT = 2
@@ -354,7 +355,19 @@ if sys.platform == "win32":
             _user32.ReleaseDC(0, screen_dc)
 
     def _zorder_flags() -> int:
-        return _SWP_NOSIZE | _SWP_NOMOVE | _SWP_NOACTIVATE | _SWP_NOOWNERZORDER
+        # SWP_ASYNCWINDOWPOS posts the request to the thread that owns the
+        # window instead of sending synchronous messages to it. The executor
+        # thread calls the click guard while holding its lock; a synchronous
+        # SetWindowPos (or SetWindowLongPtrW) targeting our Qt window would
+        # wait for the GUI thread, which may be waiting on that same lock,
+        # freezing the whole app ("Not Responding").
+        return (
+            _SWP_NOSIZE
+            | _SWP_NOMOVE
+            | _SWP_NOACTIVATE
+            | _SWP_NOOWNERZORDER
+            | _SWP_ASYNCWINDOWPOS
+        )
 
     def set_window_below(hwnd: int) -> bool:
         """Drop topmost and send a window to the bottom without activating it."""

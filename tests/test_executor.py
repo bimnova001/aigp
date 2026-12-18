@@ -295,3 +295,34 @@ def test_missing_binding_returns_error(make_exec):
     ex2, _, _ = make_exec(profile=prof2)
     res = ex2.apply("move", {"direction": "forward"})
     assert res["ok"] is False and "binding" in res["error"]
+
+
+def test_view_queries_do_not_block_while_executor_lock_is_held(make_exec):
+    ex, _backend, _events = make_exec()
+    ex.apply("move", {"direction": "forward"})
+    assert wait_until(lambda: bool(ex.status()), 0.5)
+
+    acquired = threading.Event()
+    release = threading.Event()
+
+    def hold_lock():
+        with ex._lock:
+            acquired.set()
+            release.wait(1.0)
+
+    holder = threading.Thread(target=hold_lock, daemon=True)
+    holder.start()
+    try:
+        assert acquired.wait(0.5)
+        started = time.monotonic()
+        t = ex.active_time()
+        status = ex.status()
+        elapsed = time.monotonic() - started
+        assert t >= 0.0
+        assert isinstance(status, list)
+        # the GUI tick calls these every 250 ms; they must never wait for the
+        # executor lock (which is held while the click guard sleeps)
+        assert elapsed < 0.1
+    finally:
+        release.set()
+        holder.join(1.0)

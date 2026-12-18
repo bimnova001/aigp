@@ -114,6 +114,14 @@ class Executor:
         self._current: _Momentary | None = None
         self._rect: Rect | None = None
 
+        # Lock-free read model for the GUI thread and the orchestrator:
+        # (active_time, ((channel, tool, args, started_active, cap_deadline), ...)).
+        # It is a single immutable tuple replaced under ``_lock``, so readers
+        # never wait for the executor while it sleeps inside the click guard.
+        self._view: tuple[
+            float, tuple[tuple[str, str, dict[str, Any], float, float], ...]
+        ] = (0.0, ())
+
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -149,6 +157,14 @@ class Executor:
             self._stop.wait(delay)
 
     # ------------------------------------------------------------------ mode / clock
+    def _publish_view_locked(self) -> None:
+        intents = tuple(
+            (ch, it.tool, dict(it.args), it.started_active, it.cap_deadline)
+            for ch in CHANNELS
+            if (it := self._intents.get(ch)) is not None
+        )
+        self._view = (self._active_time, intents)
+
     def set_mode(self, mode: ExecutorMode) -> None:
         mode = ExecutorMode(mode)
         with self._lock:
@@ -161,37 +177,37 @@ class Executor:
                 if prev == ExecutorMode.RUNNING or self._input.pressed():
                     self._input.release_all()
                 self._needs_repress = False
+            self._publish_view_locked()
 
     def set_client_rect(self, rect: Rect | None) -> None:
         with self._lock:
             self._rect = rect
 
     def active_time(self) -> float:
-        with self._lock:
-            return self._active_time
+        # Lock-free: the GUI tick and the orchestrator query this frequently
+        # while the executor may be holding its lock inside the click guard.
+        # A float attribute store is atomic in CPython, and keeping this
+        # current (not one tick behind) is important for skill generators.
+        return self._active_time
 
     def _get_rect(self) -> Rect | None:
         with self._lock:
             return self._rect
 
     def status(self) -> list[ActiveIntentInfo]:
-        with self._lock:
-            now = self._active_time
-            out: list[ActiveIntentInfo] = []
-            for ch in CHANNELS:
-                it = self._intents.get(ch)
-                if it is None:
-                    continue
-                out.append(
-                    ActiveIntentInfo(
-                        channel=ch,
-                        tool=it.tool,
-                        args=dict(it.args),
-                        age_s=max(0.0, now - it.started_active),
-                        cap_remaining_s=max(0.0, it.cap_deadline - now),
-                    )
+        now, entries = self._view
+        out: list[ActiveIntentInfo] = []
+        for ch, tool, args, started_active, cap_deadline in entries:
+            out.append(
+                ActiveIntentInfo(
+                    channel=ch,
+                    tool=tool,
+                    args=dict(args),
+                    age_s=max(0.0, now - started_active),
+                    cap_remaining_s=max(0.0, cap_deadline - now),
                 )
-            return out
+            )
+        return out
 
     # ------------------------------------------------------------------ apply
     def _error(self, msg: str) -> dict:
@@ -240,8 +256,11 @@ class Executor:
 
         with self._lock:
             if spec.kind == "intent":
-                return self._apply_intent(spec, tool, params)
-            return self._apply_action(spec, tool, params)
+                result = self._apply_intent(spec, tool, params)
+            else:
+                result = self._apply_action(spec, tool, params)
+            self._publish_view_locked()
+            return result
 
     def _check_intent_bindings(self, tool: str, params: dict) -> str | None:
         needed: list[str] = []
@@ -391,8 +410,10 @@ class Executor:
         with self._lock:
             it = self._intents.pop(ch, None)
             if it is None:
+                self._publish_view_locked()
                 return {"ok": True, "stopped": None}
             self._close_generator(it.gen, it.ctx)
+            self._publish_view_locked()
             return {"ok": True, "stopped": ch}
 
     def stop_all(self) -> dict:
@@ -410,6 +431,7 @@ class Executor:
                 self._close_generator(self._current.gen, self._current.ctx)
                 self._current = None
             self._input.release_all()
+            self._publish_view_locked()
             return {"ok": True, "stopped": stopped}
 
     def abort_all_now(self) -> None:
@@ -425,6 +447,7 @@ class Executor:
                 self._close_generator(self._current.gen, self._current.ctx)
                 self._current = None
             self._input.release_all()
+            self._publish_view_locked()
 
     # ------------------------------------------------------------------ tick
     def _tick(self) -> None:
@@ -473,6 +496,7 @@ class Executor:
                             for token in sorted(self._current.ctx.held):
                                 self._input.press(token)
                     self._step(events)
+                    self._publish_view_locked()
         if events:
             self._emit_all(events)
 

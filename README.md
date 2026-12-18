@@ -132,10 +132,10 @@ Every edit is saved immediately to `config.json` / `profiles/<id>.json` (no Save
 
 - **Compact mode** (button or `compact_mode` in config) hides the settings tabs, step log and goal row, leaving a small preview + status + time + intent chips + latest action + 1–2 lines of model text + [Pause/Resume] [Cancel] [Expand]. Default size is about 420×340.
 - Compact mode **forces always-on-top** and remembers a separate geometry (`window_geometry` / `compact_geometry`, base64 of `saveGeometry()`).
-- **The app stays always-on-top while a job runs**, so you can watch the live status on top of the game. To keep the pinned window from covering the game or swallowing the AI's mouse clicks, a **click guard** briefly lowers the app to the bottom of the z-order only for the instant a mouse button down/up, wheel or scroll is injected (using `SetWindowPos` without activation, so the game keeps focus), then immediately restores it to the topmost band. Between clicks the app is visible above the game; the game pauses only when you actually click the app yourself (`focus_lost`). Job cleanup force-restores topmost.
+- **The app stays always-on-top while a job runs**, so you can watch the live status on top of the game. To keep the pinned window from covering the game or swallowing the AI's mouse clicks, a **click guard** briefly lowers the app to the bottom of the z-order only for the instant a mouse button down/up, wheel or scroll is injected (using `SetWindowPos` without activation, so the game keeps focus), then immediately restores it to the topmost band. The z-order requests use `SWP_ASYNCWINDOWPOS`, and the GUI tick reads executor state without taking the executor lock, so the worker thread can never deadlock the Qt event loop (the "Not Responding" freeze). Between clicks the app is visible above the game; the game pauses only when you actually click the app yourself (`focus_lost`). Job cleanup force-restores topmost.
 - **Just watching does not stop the game** - the game pauses only when the app actually takes focus (you click it).
 - With **WGC** capture (the default), the pinned app window is **not** included in what the model sees. If capture falls back to **mss** (a copy of the visible desktop), the app is briefly lowered around each grab so the app window does not leak into the screenshot either; other windows covering the game still can, and the app warns you at start.
-- **Window gallery thumbnails** (the filmstrip above the preview) are captured from the target window itself - `PrintWindow` first, then a brief WGC session, mss only as a last resort - so an always-on-top app window never shows up in them.
+- **Window gallery thumbnails** (the large filmstrip cards above the preview) are captured from the target window itself - `PrintWindow` first, then a brief WGC session, mss only as a last resort - so an always-on-top app window never shows up in them. Capture runs on a background thread (cards appear immediately with a placeholder and fill in as previews arrive), so minimised or protected windows that cannot render a preview never freeze the UI.
 
 ## Tools exposed to the model
 
@@ -318,7 +318,7 @@ gameplayer/
   gui/
     theme.py           # dark stylesheet
     constants.py       # UI labels, colours and Thai strings
-    widgets.py         # EventBridge, PreviewLabel, WindowGallery, IntentChips, StepLogWidget, StepDetailDialog, BannerLabel
+    widgets.py         # EventBridge, ThumbnailBridge, PreviewLabel, WindowGallery, IntentChips, StepLogWidget, StepDetailDialog, BannerLabel
     panels.py          # top bar, preview column, intents/log, compact bar, bottom bar
     settings_tabs.py   # the four configuration tabs
     keyboard.py        # clickable on-screen keyboard + binding dialog

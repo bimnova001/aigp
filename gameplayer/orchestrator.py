@@ -174,6 +174,18 @@ class Orchestrator:
         self._same_frame_steps = 0
         self._last_action_key: str | None = None
         self._repeat_streak = 0
+        self._snapshot_cache: dict[str, Any] = {
+            "state": self._state.value,
+            "pause_reason": None,
+            "pause_message": "",
+            "steps": 0,
+            "max_steps": int(self._config.max_steps),
+            "active_elapsed": 0.0,
+            "model_busy": False,
+            "goal": "",
+            "pending_question": None,
+            "last_message": "",
+        }
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -266,26 +278,38 @@ class Orchestrator:
             return True
 
     def snapshot(self) -> dict[str, Any]:
-        with self._cv:
-            if self._job_active:
-                try:
-                    active_elapsed = max(0.0, self._executor.active_time() - self._active_base)
-                except Exception:
+        # Never make the Qt GUI thread wait for the orchestrator lock: the
+        # worker can hold it while calling into the executor/foreground
+        # helpers. If the lock is busy, return the last published snapshot;
+        # state changes always call _emit_state() which refreshes the cache.
+        if self._cv.acquire(blocking=False):
+            try:
+                if self._job_active:
+                    try:
+                        active_elapsed = max(
+                            0.0, self._executor.active_time() - self._active_base
+                        )
+                    except Exception:
+                        active_elapsed = 0.0
+                else:
                     active_elapsed = 0.0
-            else:
-                active_elapsed = 0.0
-            return {
-                "state": self._state.value,
-                "pause_reason": self._pause_reason,
-                "pause_message": self._pause_message,
-                "steps": self._steps,
-                "max_steps": int(self._config.max_steps),
-                "active_elapsed": active_elapsed,
-                "model_busy": self._model_busy,
-                "goal": self._goal,
-                "pending_question": self._pending_question,
-                "last_message": self._last_message,
-            }
+                snap = {
+                    "state": self._state.value,
+                    "pause_reason": self._pause_reason,
+                    "pause_message": self._pause_message,
+                    "steps": self._steps,
+                    "max_steps": int(self._config.max_steps),
+                    "active_elapsed": active_elapsed,
+                    "model_busy": self._model_busy,
+                    "goal": self._goal,
+                    "pending_question": self._pending_question,
+                    "last_message": self._last_message,
+                }
+                self._snapshot_cache = snap
+                return dict(snap)
+            finally:
+                self._cv.release()
+        return dict(self._snapshot_cache)
 
     def active_intents(self) -> list[ActiveIntentInfo]:
         return self._executor.status()

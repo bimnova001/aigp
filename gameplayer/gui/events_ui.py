@@ -8,7 +8,7 @@ from PySide6.QtCore import QByteArray, QTimer
 from ..config import save_config
 from ..prompts import format_elapsed
 from .constants import DONE_TEXT, MAX_CACHED_STEP_FRAMES, REASON_TEXT, STATE_COLORS, STATE_TEXT
-from .widgets import format_args
+from .widgets import format_args, intents_to_text
 
 
 class EventsMixin:

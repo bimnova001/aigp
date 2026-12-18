@@ -149,6 +149,45 @@ def test_local_url_lists_windows_smoke(window):
     window.close()
 
 
+def test_tick_renders_active_intents_into_chips_and_compact_label(window):
+    intents = [
+        ActiveIntentInfo(
+            channel="move",
+            tool="move",
+            args={"direction": "forward"},
+            age_s=2.5,
+            cap_remaining_s=12.5,
+        )
+    ]
+
+    class FakeOrch:
+        def snapshot(self):
+            return {
+                "state": "running",
+                "pause_reason": None,
+                "pause_message": "",
+                "steps": 3,
+                "max_steps": 300,
+                "active_elapsed": 4.2,
+                "model_busy": False,
+                "goal": "walk",
+                "pending_question": None,
+                "last_message": "",
+            }
+
+        def active_intents(self):
+            return intents
+
+    window._orch = FakeOrch()
+    try:
+        window._on_tick()
+        assert "move(forward)" in window.compact_chips_label.text()
+        assert window.intent_chips.chip_count() == 1
+        assert window.steps_label.text().startswith("ก้าว 3/")
+    finally:
+        window._orch = None
+
+
 def test_profile_edits_are_saved_and_duplicated(window, tmp_path):
     idx = window.profile_combo.findData("generic")
     window.profile_combo.setCurrentIndex(idx)
@@ -416,7 +455,9 @@ def test_launch_job_restores_focus_before_starting(window, monkeypatch, tmp_path
     window.close()
 
 
-def test_window_gallery_lists_windows_with_previews(window, monkeypatch):
+def test_window_gallery_lists_windows_with_previews(window, qapp, monkeypatch):
+    import time
+
     from gameplayer.gui import profiles_ui
     from gameplayer.models import WindowInfo
     from tests.fakes import make_frame_image
@@ -434,6 +475,15 @@ def test_window_gallery_lists_windows_with_previews(window, monkeypatch):
     gallery = window.window_gallery
     assert gallery.count() == 2
     assert [w.hwnd for w in gallery.windows()] == [11, 22]
+    # thumbnails are fetched in the background; pump events until they arrive
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline and (
+        gallery.thumbnail(11) is None or gallery.thumbnail(22) is None
+    ):
+        qapp.processEvents()
+        time.sleep(0.01)
+    assert gallery.thumbnail(11) is not None
+    assert gallery.thumbnail(22) is not None
     first = gallery.item(0)
     assert "Notepad A" in first.text() and "notepad.exe" in first.text()
     assert first.icon().isNull() is False
@@ -449,6 +499,58 @@ def test_window_gallery_lists_windows_with_previews(window, monkeypatch):
     window.refresh_windows()
     assert gallery.count() == 1
     assert gallery.item(0).flags() == Qt.ItemFlag.NoItemFlags
+    window.close()
+
+
+def test_window_gallery_thumbnails_are_large_and_loaded_without_blocking_gui(
+    window, qapp, monkeypatch
+):
+    import threading
+    import time
+
+    from gameplayer.gui import profiles_ui
+    from gameplayer.gui.widgets import WindowGallery
+    from gameplayer.models import WindowInfo
+    from tests.fakes import make_frame_image
+
+    assert WindowGallery.THUMB_SIZE.width() >= 240
+    assert WindowGallery.THUMB_SIZE.height() >= 135
+
+    wins = [
+        WindowInfo(hwnd=33, title="Slow window", process="slow.exe"),
+        WindowInfo(hwnd=44, title="No preview", process="nodraw.exe"),
+    ]
+    started = threading.Event()
+    release = threading.Event()
+    seen_sizes: list[tuple[int, int]] = []
+
+    def slow_grab(hwnd, max_size=(160, 90)):
+        if int(hwnd) == 33:
+            seen_sizes.append(tuple(max_size))
+            started.set()
+            release.wait(2.0)
+            return make_frame_image()
+        return None
+
+    monkeypatch.setattr(profiles_ui, "list_windows", lambda exclude_pid=None: wins)
+    monkeypatch.setattr(profiles_ui, "grab_window_thumbnail", slow_grab)
+    t0 = time.monotonic()
+    window.refresh_windows()
+    assert time.monotonic() - t0 < 0.25  # never waits for slow window capture
+    assert started.wait(1.0)
+    gallery = window.window_gallery
+    assert gallery.thumbnail(33) is None
+    # both cards show a placeholder icon while loading / when capture fails
+    assert gallery.item(0).icon().isNull() is False
+    assert gallery.item(1).icon().isNull() is False
+    release.set()
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline and gallery.thumbnail(33) is None:
+        qapp.processEvents()
+        time.sleep(0.01)
+    assert gallery.thumbnail(33) is not None
+    assert gallery.thumbnail(44) is None
+    assert seen_sizes and seen_sizes[0][0] >= 240 and seen_sizes[0][1] >= 135
     window.close()
 
 

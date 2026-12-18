@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ from ..profiles import (
     load_profile_from_file,
 )
 from ..winapi import list_process_names, list_windows
-from .constants import MAX_WINDOW_THUMBNAILS
+from .constants import MAX_WINDOW_THUMBNAILS, WINDOW_THUMB_MAX
 from .keyboard import BindingDialog, key_label, normalize_action_name
 from .widgets import pil_to_pixmap
 
@@ -366,11 +367,14 @@ class ProfilesMixin:
         except Exception:
             windows = []
         self._windows = list(windows)
-        thumbs: dict[int, QPixmap] = {}
-        for info in self._windows[:MAX_WINDOW_THUMBNAILS]:
-            image = grab_window_thumbnail(info.hwnd)
-            if image is not None:
-                thumbs[int(info.hwnd)] = pil_to_pixmap(image)
+        self._gallery_gen = int(getattr(self, "_gallery_gen", 0)) + 1
+        gen = self._gallery_gen
+        valid = {int(info.hwnd) for info in self._windows}
+        cached: dict[int, QPixmap] = getattr(self, "_gallery_thumbs", {})
+        self._gallery_thumbs = {h: p for h, p in cached.items() if h in valid}
+        thumbs: dict[int, QPixmap] = {
+            h: self._gallery_thumbs[h] for h in valid if h in self._gallery_thumbs
+        }
         self.window_gallery.set_windows(self._windows, thumbs)
         current = self._selected_hwnd()
         self.window_combo.blockSignals(True)
@@ -386,7 +390,54 @@ class ProfilesMixin:
         if windows and select_idx < 0:
             self._on_window_changed(self.window_combo.currentIndex())
         self.window_gallery.select_hwnd(self._selected_hwnd())
+        self._start_thumbnail_load(gen, self._windows[:MAX_WINDOW_THUMBNAILS])
         self._update_controls()
+
+    def _start_thumbnail_load(self, gen: int, targets: list[WindowInfo]) -> None:
+        """Fetch thumbnails off the GUI thread; results arrive via ThumbnailBridge."""
+        if not targets:
+            return
+        bridge = getattr(self, "_thumb_bridge", None)
+        if bridge is None:
+            return
+
+        def work() -> None:
+            for info in targets:
+                hwnd = int(info.hwnd)
+                try:
+                    image = grab_window_thumbnail(hwnd, max_size=WINDOW_THUMB_MAX)
+                except Exception:
+                    image = None
+                try:
+                    bridge.thumbnail.emit(gen, hwnd, image)
+                except RuntimeError:
+                    return
+
+        threading.Thread(
+            target=work,
+            name="gameplayer-thumbnails",
+            daemon=True,
+        ).start()
+
+    def _on_thumbnail_ready(self, gen: int, hwnd: int, image: Any) -> None:
+        if gen != getattr(self, "_gallery_gen", 0):
+            return
+        if image is None:
+            return
+        try:
+            pix = pil_to_pixmap(image)
+        except Exception:
+            return
+        try:
+            hwnd = int(hwnd)
+        except (TypeError, ValueError):
+            return
+        thumbs = getattr(self, "_gallery_thumbs", None)
+        if thumbs is None:
+            thumbs = {}
+            self._gallery_thumbs = thumbs
+        thumbs[hwnd] = pix
+        self.window_gallery.set_thumbnail(hwnd, pix)
 
     def _on_gallery_window_selected(self, info: WindowInfo) -> None:
         hwnd = int(info.hwnd)

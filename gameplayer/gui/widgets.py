@@ -6,7 +6,7 @@ from typing import Any
 
 from PIL import Image
 from PySide6.QtCore import QObject, QSize, Qt, Signal
-from PySide6.QtGui import QIcon, QImage, QPixmap
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
     QLabel,
@@ -79,7 +79,8 @@ class WindowGallery(QListWidget):
     """Horizontal filmstrip of open windows, each with a thumbnail preview."""
 
     window_selected = Signal(object)  # WindowInfo
-    THUMB_SIZE = QSize(160, 90)
+    THUMB_SIZE = QSize(288, 162)
+    GRID_SIZE = QSize(316, 216)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -89,26 +90,49 @@ class WindowGallery(QListWidget):
         self.setResizeMode(QListView.ResizeMode.Adjust)
         self.setMovement(QListView.Movement.Static)
         self.setIconSize(self.THUMB_SIZE)
-        self.setGridSize(QSize(196, 136))
+        self.setGridSize(self.GRID_SIZE)
         self.setSpacing(4)
         self.setUniformItemSizes(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setFixedHeight(156)
+        self.setFixedHeight(240)
         self.itemClicked.connect(self._on_item_clicked)
         self._windows: list[WindowInfo] = []
+        self._thumbs: dict[int, QPixmap] = {}
+        self._placeholder_icon = self._make_placeholder_icon()
+
+    def _make_placeholder_icon(self) -> QIcon:
+        pix = QPixmap(self.THUMB_SIZE)
+        pix.fill(QColor("#0b0d11"))
+        painter = QPainter(pix)
+        try:
+            painter.setPen(QColor("#3a4354"))
+            painter.drawRect(0, 0, pix.width() - 1, pix.height() - 1)
+            painter.setPen(QColor("#7c8596"))
+            painter.drawText(
+                pix.rect(),
+                int(Qt.AlignmentFlag.AlignCenter),
+                "ไม่มีภาพตัวอย่าง",
+            )
+        finally:
+            painter.end()
+        return QIcon(pix)
 
     def set_windows(self, windows: list[WindowInfo], thumbs: dict[int, QPixmap] | None = None) -> None:
         self._windows = list(windows)
         thumbs = thumbs or {}
+        self._thumbs = {
+            int(hwnd): pix for hwnd, pix in thumbs.items() if pix is not None
+        }
         self.blockSignals(True)
         try:
             self.clear()
             for info in self._windows:
-                pix = thumbs.get(int(info.hwnd))
+                hwnd = int(info.hwnd)
+                pix = self._thumbs.get(hwnd)
                 item = QListWidgetItem(
-                    QIcon(pix) if pix is not None else QIcon(),
-                    f"{_short(info.title, 30)}\n{info.process or '?'}",
+                    QIcon(pix) if pix is not None else self._placeholder_icon,
+                    f"{_short(info.title, 36)}\n{info.process or '?'}",
                 )
                 item.setData(Qt.ItemDataRole.UserRole, info)
                 item.setToolTip(f"{info.title}\n{info.process} (hwnd {info.hwnd})")
@@ -119,6 +143,21 @@ class WindowGallery(QListWidget):
                 self.addItem(placeholder)
         finally:
             self.blockSignals(False)
+
+    def set_thumbnail(self, hwnd: int, pix: QPixmap) -> bool:
+        """Replace one card's placeholder with its freshly captured thumbnail."""
+        hwnd = int(hwnd)
+        self._thumbs[hwnd] = pix
+        for i in range(self.count()):
+            item = self.item(i)
+            info = item.data(Qt.ItemDataRole.UserRole)
+            if isinstance(info, WindowInfo) and int(info.hwnd) == hwnd:
+                item.setIcon(QIcon(pix))
+                return True
+        return False
+
+    def thumbnail(self, hwnd: int) -> QPixmap | None:
+        return self._thumbs.get(int(hwnd))
 
     def windows(self) -> list[WindowInfo]:
         return list(self._windows)
@@ -143,6 +182,15 @@ class EventBridge(QObject):
     """Turns orchestrator listener callbacks (any thread) into queued Qt signals."""
 
     event = Signal(str, object)
+
+    def __init__(self, parent: Any = None) -> None:
+        super().__init__(parent)
+
+
+class ThumbnailBridge(QObject):
+    """Carries background thumbnail results (PIL images) back to the GUI thread."""
+
+    thumbnail = Signal(int, int, object)  # generation, hwnd, PIL image or None
 
     def __init__(self, parent: Any = None) -> None:
         super().__init__(parent)

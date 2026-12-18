@@ -108,7 +108,7 @@ def _thumbnail_via_wgc(hwnd: int) -> Image.Image | None:
                 pass
 
 
-def grab_window_thumbnail(hwnd: int, max_size: tuple[int, int] = (160, 90)) -> Image.Image | None:
+def grab_window_thumbnail(hwnd: int, max_size: tuple[int, int] = (288, 162)) -> Image.Image | None:
     """Best-effort thumbnail of a window's own client area.
 
     Prefers PrintWindow (fast, render-full-content) then a brief WGC session,

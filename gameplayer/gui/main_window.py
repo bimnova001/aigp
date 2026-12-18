@@ -28,7 +28,7 @@ from .models_ui import ModelsMixin
 from .panels import PanelsMixin
 from .profiles_ui import ProfilesMixin
 from .settings_tabs import SettingsTabsMixin
-from .widgets import EventBridge
+from .widgets import EventBridge, ThumbnailBridge
 
 
 class MainWindow(
@@ -82,9 +82,13 @@ class MainWindow(
         self._compact_mode = bool(self.cfg.compact_mode)
         self._normal_geometry_b64 = self.cfg.window_geometry
         self._compact_applied = False
+        self._gallery_thumbs: dict[int, Any] = {}
+        self._gallery_gen = 0
 
         self._bridge = EventBridge(self)
         self._bridge.event.connect(self._on_event)
+        self._thumb_bridge = ThumbnailBridge(self)
+        self._thumb_bridge.thumbnail.connect(self._on_thumbnail_ready)
 
         self._countdown_timer = QTimer(self)
         self._countdown_timer.setInterval(1000)
