@@ -141,6 +141,23 @@ QPushButton:checked {
     border-color: #4c9aff;
     color: #ffffff;
 }
+QPushButton#kbKey {
+    padding: 0px 1px;
+    font-size: 9px;
+    font-weight: 600;
+    border-radius: 5px;
+    background-color: #2a3142;
+    border: 1px solid #3b465e;
+}
+QPushButton#kbKey:hover {
+    background-color: #34405a;
+    border-color: #4c9aff;
+}
+QPushButton#kbKey[bound="true"] {
+    background-color: #24406b;
+    border-color: #4c9aff;
+    color: #ffffff;
+}
 QPushButton#primaryButton {
     background-color: #2f6fd6;
     border-color: #4c9aff;

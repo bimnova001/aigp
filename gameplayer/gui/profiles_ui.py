@@ -3,16 +3,24 @@ from __future__ import annotations
 
 import json
 import os
-
-from PySide6.QtWidgets import QMessageBox
+from pathlib import Path
 
 from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
 
 from ..capture import grab_window_thumbnail
 from ..models import WindowInfo
-from ..profiles import BUILTIN_IDS, BUILTIN_PROFILES, Profile
+from ..profiles import (
+    BINDING_NAMES,
+    BUILTIN_IDS,
+    BUILTIN_PROFILES,
+    Profile,
+    export_profile_to_file,
+    load_profile_from_file,
+)
 from ..winapi import list_process_names, list_windows
 from .constants import MAX_WINDOW_THUMBNAILS
+from .keyboard import BindingDialog, key_label
 from .widgets import pil_to_pixmap
 
 
@@ -99,16 +107,17 @@ class ProfilesMixin:
             self.advanced_edit.setPlainText(json.dumps(prof.to_dict(), ensure_ascii=False, indent=2))
         finally:
             self._loading_profile = False
+        self._refresh_keyboard_from_form()
         self.delete_profile_btn.setEnabled(prof.id not in BUILTIN_IDS)
 
     def _collect_profile_from_form(self) -> Profile:
         base = self._current_profile()
         pid = base.id if base is not None else "generic"
+        # Every action is stored explicitly; an empty string means "unbound"
+        # (so clearing a default binding, e.g. left=a, survives a save).
         bindings: dict[str, str] = {}
         for name, edit in self.binding_edits.items():
-            value = edit.text().strip().lower()
-            if value:
-                bindings[name] = value
+            bindings[name] = edit.text().strip().lower()
         packs = [name for name, cb in self.pack_checks.items() if cb.isChecked()]
         return Profile(
             id=pid,
@@ -140,6 +149,104 @@ class ProfilesMixin:
                 self.advanced_edit.setPlainText(json.dumps(prof.to_dict(), ensure_ascii=False, indent=2))
             finally:
                 self._loading_profile = False
+        self._refresh_keyboard_from_form()
+
+    # ================================================================== keyboard mapping
+    def _effective_bindings_from_form(self) -> dict[str, str]:
+        """action → key tokens currently typed in the form (empty = unbound)."""
+        out: dict[str, str] = {}
+        for name, edit in self.binding_edits.items():
+            value = edit.text().strip().lower()
+            if value:
+                out[name] = value
+        return out
+
+    def _refresh_keyboard_from_form(self) -> None:
+        self.keyboard.set_bindings(self._effective_bindings_from_form())
+
+    def _on_keyboard_key_clicked(self, token: str) -> None:
+        eff = self._effective_bindings_from_form()
+        actions = [name for name in BINDING_NAMES if eff.get(name) == token]
+        dlg = BindingDialog(token, actions, self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        self.apply_key_binding(token, dlg.chosen())
+
+    def apply_key_binding(self, token: str, action: str | None) -> None:
+        """Bind ``token`` to ``action`` (or unbind it when action is empty).
+
+        A key can drive only one action and an action holds only one key, so
+        both the key's and the action's previous mappings are cleared first.
+        The profile is saved immediately through the form's change handler.
+        """
+        token = str(token or "").strip().lower()
+        if not token:
+            return
+        eff = self._effective_bindings_from_form()
+        new_bindings = {name: eff.get(name, "") for name in BINDING_NAMES}
+        for name in BINDING_NAMES:
+            if new_bindings[name] == token:
+                new_bindings[name] = ""
+        chosen = str(action or "").strip().lower()
+        if chosen and chosen in BINDING_NAMES:
+            new_bindings[chosen] = token
+        else:
+            chosen = ""
+        self._loading_profile = True
+        try:
+            for name, edit in self.binding_edits.items():
+                edit.setText(new_bindings.get(name, ""))
+        finally:
+            self._loading_profile = False
+        self._on_profile_form_changed()
+        self._refresh_keyboard_from_form()
+        if chosen:
+            self.banner.show_banner(
+                "success",
+                f"ปุ่ม {key_label(token)} → {chosen} — บันทึกโปรไฟล์แล้ว",
+            )
+        else:
+            self.banner.show_banner("info", f"ยกเลิกการผูกปุ่ม {key_label(token)} แล้ว")
+
+    # ================================================================== export / import
+    def _on_export_profile(self) -> None:
+        prof = self._collect_profile_from_form()
+        default_path = str(self.data_dir / f"{prof.id}.aigp-profile.json")
+        path, _selected = QFileDialog.getSaveFileName(
+            self,
+            "ส่งออกโปรไฟล์",
+            default_path,
+            "Profile JSON (*.json);;All files (*)",
+        )
+        if not path:
+            return
+        try:
+            export_profile_to_file(prof, Path(path))
+        except Exception as exc:
+            self.banner.show_banner("error", f"ส่งออกโปรไฟล์ไม่สำเร็จ: {exc}")
+            return
+        self.banner.show_banner("success", f"ส่งออกโปรไฟล์ '{prof.name}' ไปที่ {path} แล้ว")
+
+    def _on_import_profile(self) -> None:
+        path, _selected = QFileDialog.getOpenFileName(
+            self,
+            "นำเข้าโปรไฟล์",
+            str(self.data_dir),
+            "Profile JSON (*.json);;All files (*)",
+        )
+        if not path:
+            return
+        try:
+            profile = load_profile_from_file(Path(path))
+            imported = self.profile_store.import_profile(profile)
+        except Exception as exc:
+            self.banner.show_banner("error", f"นำเข้าโปรไฟล์ไม่สำเร็จ: {exc}")
+            return
+        self._reload_profiles(select_id=imported.id)
+        self.banner.show_banner(
+            "success",
+            f"นำเข้าโปรไฟล์ '{imported.name}' (id: {imported.id}) แล้ว",
+        )
 
     def _on_save_profile_clicked(self) -> None:
         prof = self._collect_profile_from_form()

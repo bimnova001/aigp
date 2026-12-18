@@ -1,6 +1,8 @@
 """Orchestrator event rendering, tick refresh, compact mode and window close."""
 from __future__ import annotations
 
+from typing import Any
+
 from PySide6.QtCore import QByteArray, QTimer
 
 from ..config import save_config

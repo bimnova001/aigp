@@ -450,3 +450,186 @@ def test_window_gallery_lists_windows_with_previews(window, monkeypatch):
     assert gallery.count() == 1
     assert gallery.item(0).flags() == Qt.ItemFlag.NoItemFlags
     window.close()
+
+
+def test_keyboard_mapper_click_binds_and_unbinds_keys(window, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+
+    from gameplayer.gui import profiles_ui
+    from gameplayer.gui.keyboard import BindingDialog
+    from gameplayer.profiles import BINDING_NAMES
+
+    idx = window.profile_combo.findData("generic")
+    window.profile_combo.setCurrentIndex(idx)
+    kb = window.keyboard
+    # default bindings are visible on the keys
+    assert "fwd" in kb.button_text("w")
+    assert "atk" in kb.button_text("mouse_left")
+    assert "left" in kb.button_text("a")
+    assert "jump" in kb.button_text("space")
+    assert "Z" in kb.button_text("z") and "\n" in kb.button_text("z")
+
+    seen = {}
+
+    class FakeDialog:
+        def __init__(self, token, actions, parent=None):
+            seen["token"] = token
+            seen["actions"] = list(actions)
+            self._choice = "jump"
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def chosen(self):
+            return self._choice
+
+    monkeypatch.setattr(profiles_ui, "BindingDialog", FakeDialog)
+    kb.click_key("a")
+    assert seen == {"token": "a", "actions": ["left"]}
+    assert window.binding_edits["jump"].text() == "a"
+    assert window.binding_edits["left"].text() == ""  # left no longer on a
+    assert "jump" in kb.button_text("a")
+    assert "jump" not in kb.button_text("space")
+    saved = window.profile_store.get("generic")
+    assert saved.bindings["jump"] == "a" and saved.bindings["left"] == ""
+    assert "left" not in saved.effective_bindings()
+    assert saved.effective_bindings()["jump"] == "a"
+
+    # unbinding a key removes its action entirely
+    window.apply_key_binding("a", None)
+    assert window.binding_edits["jump"].text() == ""
+    assert window.profile_store.get("generic").effective_bindings().get("jump") is None
+    assert "jump" not in kb.button_text("a")
+
+    # the real dialog lists every action plus "unbind" and preselects the bound one
+    dlg = BindingDialog("w", ["forward"], window)
+    assert dlg.action_list.count() == len(BINDING_NAMES) + 1
+    assert dlg.action_list.currentItem().data(Qt.ItemDataRole.UserRole) == "forward"
+    dlg.action_list.setCurrentRow(len(BINDING_NAMES))
+    dlg._accept_current()
+    assert dlg.chosen() == ""
+    window.close()
+
+
+def test_profile_export_and_import_buttons(window, tmp_path, monkeypatch):
+    import json
+
+    from PySide6.QtWidgets import QFileDialog
+
+    idx = window.profile_combo.findData("generic")
+    window.profile_combo.setCurrentIndex(idx)
+    window.prof_name_edit.setText("ทดสอบส่งออก")
+    window.binding_edits["jump"].setText("k")
+
+    out_file = tmp_path / "exported.json"
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName",
+        staticmethod(lambda *a, **k: (str(out_file), "Profile JSON (*.json)")),
+    )
+    window._on_export_profile()
+    assert out_file.exists()
+    assert window.banner.kind() == "success"
+    doc = json.loads(out_file.read_text(encoding="utf-8"))
+    assert doc["format"] == "aigp-profile"
+    assert doc["profile"]["name"] == "ทดสอบส่งออก"
+    assert doc["profile"]["bindings"]["jump"] == "k"
+
+    monkeypatch.setattr(
+        QFileDialog, "getOpenFileName",
+        staticmethod(lambda *a, **k: (str(out_file), "Profile JSON (*.json)")),
+    )
+    window._on_import_profile()
+    ids = [window.profile_combo.itemData(i) for i in range(window.profile_combo.count())]
+    assert "generic-2" in ids
+    assert window.prof_id_edit.text() == "generic-2"
+    assert window.prof_name_edit.text() == "ทดสอบส่งออก"
+    assert window.binding_edits["jump"].text() == "k"
+
+    # importing again creates another id instead of overwriting
+    window._on_import_profile()
+    ids = [window.profile_combo.itemData(i) for i in range(window.profile_combo.count())]
+    assert "generic-3" in ids
+
+    # a broken file reports an error banner and leaves the list unchanged
+    bad = tmp_path / "bad.json"
+    bad.write_text("{oops", encoding="utf-8")
+    monkeypatch.setattr(
+        QFileDialog, "getOpenFileName",
+        staticmethod(lambda *a, **k: (str(bad), "Profile JSON (*.json)")),
+    )
+    count_before = window.profile_combo.count()
+    window._on_import_profile()
+    assert window.banner.kind() == "error"
+    assert window.profile_combo.count() == count_before
+
+    # the text-edit fallback is hidden until toggled
+    assert window.binding_text_box.isVisible() is False
+    window.binding_text_toggle.setChecked(True)
+    assert window.binding_text_box.isHidden() is False
+    window.close()
+
+
+def test_always_on_top_is_dropped_while_job_runs(window, monkeypatch):
+    import gameplayer.gui.job_ui as jobmod
+    from gameplayer.config import AppConfig
+    from gameplayer.profiles import Profile
+
+    flags_at_restore: list[bool] = []
+
+    class FakeForeground:
+        def restore(self, hwnd):
+            flags_at_restore.append(bool(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint))
+            return True
+
+        def check(self, hwnd):
+            return True
+
+        def exists(self, hwnd):
+            return True
+
+    class FakeOrch:
+        def __init__(self, **kwargs):
+            pass
+
+        def start(self):
+            pass
+
+        def start_job(self, goal):
+            return True
+
+        def shutdown(self):
+            pass
+
+    class FakeCapture:
+        kind = "wgc"
+
+        def close(self):
+            pass
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(jobmod, "RealForeground", FakeForeground)
+    monkeypatch.setattr(jobmod, "Orchestrator", FakeOrch)
+    monkeypatch.setattr(jobmod, "make_capture", lambda hwnd: FakeCapture())
+    monkeypatch.setattr(jobmod, "OllamaClient", FakeClient)
+
+    top = Qt.WindowType.WindowStaysOnTopHint
+    assert bool(window.windowFlags() & top) is True
+    pending = {
+        "goal": "test",
+        "hwnd": 1234,
+        "title": "Game",
+        "profile": Profile(id="p", name="P"),
+        "config": AppConfig(dry_run=True, stop_hotkey_enabled=False),
+    }
+    window._launch_job(pending)
+    assert flags_at_restore == [False]
+    assert bool(window.windowFlags() & top) is False
+    window._cleanup_job()
+    assert bool(window.windowFlags() & top) is True
+    window.close()

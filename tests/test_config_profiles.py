@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from gameplayer.config import (
     ALLOWED_KEYS_DEFAULT,
     AppConfig,
@@ -132,3 +134,60 @@ def test_data_dir_uses_localappdata(monkeypatch, tmp_path: Path):
     d = data_dir()
     assert "AIGamePlayer" in str(d)
     assert str(d).startswith(str(tmp_path))
+
+
+def test_explicit_empty_binding_unbinds_default():
+    prof = Profile(id="x", name="X", bindings={"left": "", "jump": "k"})
+    eff = prof.effective_bindings()
+    assert "left" not in eff
+    assert eff["jump"] == "k"
+    assert eff["right"] == DEFAULT_BINDINGS["right"]
+
+
+def test_profile_export_import_roundtrip_and_unique_ids(tmp_path: Path):
+    from gameplayer.profiles import (
+        export_profile_document,
+        export_profile_to_file,
+        load_profile_from_file,
+        parse_profile_export,
+    )
+
+    prof = Profile(id="my-game", name="My Game", process_match="game.exe", bindings={"jump": "w"})
+    doc = export_profile_document(prof)
+    assert doc["format"] == "aigp-profile"
+    assert doc["profile"]["id"] == "my-game"
+    again = parse_profile_export(doc)
+    assert again.to_dict() == prof.to_dict()
+    # a bare profile JSON object (same shape as the advanced tab) is accepted too
+    assert parse_profile_export(prof.to_dict()).name == "My Game"
+    with pytest.raises(ValueError):
+        parse_profile_export([1, 2])
+    with pytest.raises(ValueError):
+        parse_profile_export({"format": "aigp-profile", "version": 99, "profile": prof.to_dict()})
+
+    path = export_profile_to_file(prof, tmp_path / "my-game.json")
+    loaded = load_profile_from_file(path)
+    assert loaded.bindings == {"jump": "w"}
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json", encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_profile_from_file(bad)
+
+    store = ProfileStore(tmp_path / "profiles")
+    store.load_all()
+    first = store.import_profile(loaded)
+    assert first.id == "my-game"
+    second = store.import_profile(loaded)
+    assert second.id == "my-game-2"
+    assert store.get("my-game") is not None and store.get("my-game-2") is not None
+
+    # builtin ids are never reused or overwritten by an import
+    imported_generic = store.import_profile(Profile(id="generic", name="Evil"))
+    assert imported_generic.id != "generic" and imported_generic.id.startswith("generic-")
+    assert store.get("generic").name != "Evil"
+
+    # ids that could escape the profiles folder are sanitized
+    sneaky = store.import_profile(Profile(id="../../evil", name="E"))
+    assert "/" not in sneaky.id and "\\" not in sneaky.id and ".." not in sneaky.id
+    with pytest.raises(ValueError):
+        store.save(Profile(id="../escape", name="bad"))

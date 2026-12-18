@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from ..profiles import BINDING_NAMES
 from .constants import BINDING_LABELS, HOTKEY_CHOICES
+from .keyboard import KeyboardMapper
 
 
 class SettingsTabsMixin:
@@ -120,19 +121,38 @@ class SettingsTabsMixin:
         layout.addLayout(packs_row)
 
         layout.addWidget(self._section_title("ปุ่มควบคุม (bindings)"))
-        bind_layout = QGridLayout()
+        kb_hint = QLabel(
+            "คลิกปุ่มบนคีย์บอร์ดด้านล่าง แล้วเลือกว่าให้ AI ทำ action อะไร "
+            "(เช่น กด A → left) — เลือกเสร็จบันทึกโปรไฟล์อัตโนมัติ",
+            page,
+        )
+        kb_hint.setObjectName("placeholder")
+        kb_hint.setWordWrap(True)
+        layout.addWidget(kb_hint)
+        self.keyboard = KeyboardMapper(page)
+        layout.addWidget(self.keyboard)
+
+        self.binding_text_toggle = QPushButton("แก้ไขด้วยข้อความ ▾", page)
+        self.binding_text_toggle.setCheckable(True)
+        self.binding_text_toggle.setToolTip("แสดง/ซ่อนช่องพิมพ์ชื่อปุ่มของแต่ละ action")
+        layout.addWidget(self.binding_text_toggle)
+
+        self.binding_text_box = QWidget(page)
+        bind_layout = QGridLayout(self.binding_text_box)
+        bind_layout.setContentsMargins(0, 0, 0, 0)
         bind_layout.setSpacing(5)
         self.binding_edits: dict[str, QLineEdit] = {}
         for i, name in enumerate(BINDING_NAMES):
-            lbl = QLabel(BINDING_LABELS.get(name, name), page)
-            edit = QLineEdit(page)
-            edit.setPlaceholderText("เช่น w, space, mouse_left")
+            lbl = QLabel(BINDING_LABELS.get(name, name), self.binding_text_box)
+            edit = QLineEdit(self.binding_text_box)
+            edit.setPlaceholderText("เช่น w, space, mouse_left (เว้นว่าง = ไม่ใช้ปุ่ม)")
             self.binding_edits[name] = edit
             col = (i % 2) * 2
             row = i // 2
             bind_layout.addWidget(lbl, row, col)
             bind_layout.addWidget(edit, row, col + 1)
-        layout.addLayout(bind_layout)
+        self.binding_text_box.setVisible(False)
+        layout.addWidget(self.binding_text_box)
 
         form2 = QFormLayout()
         form2.setSpacing(6)
@@ -162,6 +182,16 @@ class SettingsTabsMixin:
         buttons.addWidget(self.delete_profile_btn)
         buttons.addStretch(1)
         layout.addLayout(buttons)
+
+        io_buttons = QHBoxLayout()
+        self.export_profile_btn = QPushButton("ส่งออก (Export)", page)
+        self.export_profile_btn.setToolTip("บันทึกโปรไฟล์ปัจจุบันเป็นไฟล์ JSON เพื่อสำรองหรือส่งต่อ")
+        self.import_profile_btn = QPushButton("นำเข้า (Import)", page)
+        self.import_profile_btn.setToolTip("โหลดโปรไฟล์จากไฟล์ JSON — จะได้ id ใหม่และไม่ทับโปรไฟล์เดิม")
+        io_buttons.addWidget(self.export_profile_btn)
+        io_buttons.addWidget(self.import_profile_btn)
+        io_buttons.addStretch(1)
+        layout.addLayout(io_buttons)
         layout.addStretch(1)
         return page
 

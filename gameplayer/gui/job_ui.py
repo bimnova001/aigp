@@ -1,6 +1,7 @@
 """Job lifecycle handlers of the main window: start flow, run controls, cleanup."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from ..hotkey import GlobalHotkey, hotkey_vk
 from ..input_backend import DryRunInputBackend, SendInputBackend
 from ..ollama import OllamaClient
 from ..orchestrator import Orchestrator
+from ..profiles import Profile
 from ..store import RunStore
 from ..winapi import RealForeground
 from .constants import ONLINE_RISK_WARNING
@@ -231,6 +233,9 @@ class JobMixin:
         self._answer_pending = False
         self._pending_question = None
         self._current_state = "idle"
+        # Drop always-on-top before handing focus back to the game so our
+        # window cannot cover the target area and eat the AI's clicks.
+        self._apply_always_on_top()
         self.step_log.clear_log()
         self._step_frames.clear()
         self._model_texts.clear()
@@ -310,6 +315,7 @@ class JobMixin:
         self.compact_chips_label.setText("ไม่มี action ค้างอยู่")
         self._current_state = "idle"
         self._answer_pending = False
+        self._apply_always_on_top()
         self._update_controls()
 
     # ================================================================== buttons

@@ -194,6 +194,10 @@ class MainWindow(
         self.use_window_btn.clicked.connect(self._on_fill_process_from_window)
         for w in self.binding_edits.values():
             w.textChanged.connect(self._on_profile_form_changed)
+        self.keyboard.key_clicked.connect(self._on_keyboard_key_clicked)
+        self.binding_text_toggle.toggled.connect(self.binding_text_box.setVisible)
+        self.export_profile_btn.clicked.connect(self._on_export_profile)
+        self.import_profile_btn.clicked.connect(self._on_import_profile)
         for cb in self.pack_checks.values():
             cb.toggled.connect(self._on_profile_form_changed)
         self.cursor_combo.currentIndexChanged.connect(self._on_profile_form_changed)
@@ -334,6 +338,14 @@ class MainWindow(
 
     def _apply_always_on_top(self) -> None:
         want = bool(self.cfg.always_on_top or self._compact_mode)
+        # While a job runs the game must sit above this window: an always-on-top
+        # app covering the game swallows the AI's clicks, which both leaves the
+        # game untouched and steals focus (instant focus_lost pause).
+        if self._orch is not None:
+            want = False
+        has_flag = bool(self.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
+        if has_flag == want:
+            return
         was_visible = self.isVisible()
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, want)
         if was_visible:

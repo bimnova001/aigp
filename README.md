@@ -119,12 +119,12 @@ Every edit is saved immediately to `config.json` / `profiles/<id>.json` (no Save
 
 | Tab | Contents |
 |---|---|
-| **Game & window** | Profile name, `process_match` (**searchable picker of running processes** + ↻ refresh + "use process from selected window"), `title_contains`, packs (checkboxes), 9 bindings (`forward`, `back`, `left`, `right`, `jump`, `sprint`, `attack`, `use`, `interact`), `cursor_mode` (`captured`/`free`), `online_risk`, `allow_raw_keys`, `system_prompt_extra`, Save / Duplicate / Delete |
+| **Game & window** | Profile name, `process_match` (**searchable picker of running processes** + ↻ refresh + "use process from selected window"), `title_contains`, packs (checkboxes), 9 bindings as an **on-screen clickable keyboard** (plus a collapsible text-edit fallback), `cursor_mode` (`captured`/`free`), `online_risk`, `allow_raw_keys`, `system_prompt_extra`, Save / Duplicate / Delete, **Export / Import** |
 | **Model** | `ollama_url`, model, `think` (off recommended), `temperature`, `num_ctx`, `image_width`, `jpeg_quality`, `grid_overlay`, `history_steps`, `image_history`, `preview_fps` |
 | **Safety** | `max_steps`, `max_job_minutes`, `intent_max_seconds`, `look_max_ms`, `wait_max_seconds`, `cycle_min_delay_ms`, `max_actions_per_turn`, `allowed_keys` (comma separated), `stop_hotkey` (f9/f8/f7/f10–f12), `stop_hotkey_enabled`, `dry_run`, `always_on_top`, `runs_to_keep`, `request_timeout_s` |
 | **Advanced** | JSON of the current profile — edit it and press **Apply JSON** to save (invalid JSON shows an error banner) |
 
-**Bindings**: values are key names such as `w`, `space`, `shift`, `mouse_left`, `mouse_right`; defaults live in `profiles.py` (`DEFAULT_BINDINGS`).
+**Bindings (GUI keyboard)**: the "ปุ่มควบคุม (bindings)" section draws a clickable keyboard (`a`, `space`, `mouse_left`, arrows, ...) with the bound action shown on each key. Click a key (e.g. **A**) → a dialog asks what that key should do (`forward`, `back`, `left`, `right`, `jump`, `sprint`, `attack`, `use`, `interact`, or **unbind**) → press **บันทึก**. A key drives one action and an action holds one key, so the key's and the action's previous mappings are cleared automatically, and the profile is saved immediately. Choosing "unbind" (or clearing a text field) stores an explicit empty string, which means the action has no key (it does not fall back to the default). Key names are those in `profiles.py` (`DEFAULT_BINDINGS`, `input_backend.SCANCODES`); the text-edit fallback is behind "แก้ไขด้วยข้อความ".
 
 **allowed_keys**: keys that `press_key` / `type_text` may use (default a–z, 0–9, space, shift, ctrl, tab, enter, backspace, esc, up/down/left/right). Never add dangerous keys such as `win`, `alt` or `printscreen`.
 
@@ -132,6 +132,7 @@ Every edit is saved immediately to `config.json` / `profiles/<id>.json` (no Save
 
 - **Compact mode** (button or `compact_mode` in config) hides the settings tabs, step log and goal row, leaving a small preview + status + time + intent chips + latest action + 1–2 lines of model text + [Pause/Resume] [Cancel] [Expand]. Default size is about 420×340.
 - Compact mode **forces always-on-top** and remembers a separate geometry (`window_geometry` / `compact_geometry`, base64 of `saveGeometry()`).
+- **While a job is running the app drops always-on-top** and hands the foreground back to the game. Otherwise the pinned app window would cover part of the game, swallow the AI's mouse clicks (tools report success but nothing happens in the game) and steal focus, causing an instant `focus_lost` pause. When the job ends the configured always-on-top state is restored.
 - **Just watching does not stop the game** — the game pauses only when the app actually takes focus (you click it).
 - With **WGC** capture (the default), the pinned app window is **not** included in what the model sees. If capture falls back to **mss** (desktop copy), the app window can appear in the screenshot — the app warns you at start.
 
@@ -154,6 +155,7 @@ That is **16 tools** for generic profiles; the `minecraft` profile adds `mc_spri
 
 - **Two built-in profiles**: `generic` and `minecraft` (process `javaw.exe`, title contains `Minecraft`, packs `generic` + `minecraft`, plus a system-prompt note about default Minecraft controls).
 - Create/edit profiles in the "Game & window" tab (auto-saved), duplicate them, delete them (built-ins cannot be deleted), or edit the JSON in the "Advanced" tab.
+- **Export / Import**: **ส่งออก (Export)** writes the current profile to a JSON file `{format: "aigp-profile", version: 1, profile: {...}}`. **นำเข้า (Import)** reads that format (or a bare profile JSON object) and always saves it under a fresh safe id (`my-game`, `my-game-2`, ...) — it never overwrites an existing profile or a built-in. Imports are validated and sanitized, so a crafted `id` cannot escape the profiles folder. Profile ids are restricted to `[A-Za-z0-9][A-Za-z0-9_-]*`.
 - `process_match` / `title_contains` are used to auto-select a profile when you pick a window (`ProfileStore.suggest_for_process`). The process field is a **searchable list of running processes** (type any part of the name; a ↻ button refreshes it; "use process from selected window" fills it in one click).
 - `system_prompt_extra`: per-game guidance (English) appended to the system prompt.
 - **User packs**: drop a `.py` file into `<data_dir>/packs/` that defines `register(registry)` (files starting with `_` are skipped; a broken pack prints a warning and does not crash the app). Packs are loaded at startup via `build_registry(packs_dir)`.
@@ -285,7 +287,7 @@ gameplayer/
   app.py               # QApplication + MainWindow entry point
   __main__.py          # python -m gameplayer
   config.py            # AppConfig, load/save, data_dir
-  profiles.py          # Profile, ProfileStore, BUILTIN_PROFILES, DEFAULT_BINDINGS
+  profiles.py          # Profile, ProfileStore (import/export), BUILTIN_PROFILES, DEFAULT_BINDINGS
   winapi.py            # Win32 ctypes: windows, processes, foreground, DPI, hotkey VK
   input_backend.py     # SendInputBackend, DryRunInputBackend
   capture.py           # WGCCapture, MssCapture, make_capture
@@ -309,7 +311,8 @@ gameplayer/
     widgets.py         # EventBridge, PreviewLabel, WindowGallery, IntentChips, StepLogWidget, StepDetailDialog, BannerLabel
     panels.py          # top bar, preview column, intents/log, compact bar, bottom bar
     settings_tabs.py   # the four configuration tabs
-    profiles_ui.py     # profile form + target-window selection + process picker
+    keyboard.py        # clickable on-screen keyboard + binding dialog
+    profiles_ui.py     # profile form, target-window selection, process picker, export/import
     models_ui.py       # Ollama model discovery/selection
     job_ui.py          # start flow, run controls, cleanup
     events_ui.py       # orchestrator events, tick refresh, compact mode, close

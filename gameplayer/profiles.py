@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field, fields
+import re
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -41,10 +42,21 @@ class Profile:
     overrides: dict[str, Any] = field(default_factory=dict)
 
     def effective_bindings(self) -> dict[str, str]:
+        """Resolve bindings over the defaults.
+
+        An explicit empty string in ``bindings`` means "this action has no
+        key" (unbound), which is how the GUI keyboard can clear a default
+        binding without falling back to it.
+        """
         out = dict(DEFAULT_BINDINGS)
         for key, value in (self.bindings or {}).items():
-            if key in DEFAULT_BINDINGS and isinstance(value, str) and value.strip():
-                out[key] = value.strip().lower()
+            if key not in DEFAULT_BINDINGS:
+                continue
+            token = value.strip().lower() if isinstance(value, str) else ""
+            if token:
+                out[key] = token
+            else:
+                out.pop(key, None)
         return out
 
     def to_dict(self) -> dict[str, Any]:
@@ -112,6 +124,79 @@ def BUILTIN_PROFILES() -> list[Profile]:
     ]
 
 
+PROFILE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+PROFILE_EXPORT_FORMAT = "aigp-profile"
+PROFILE_EXPORT_VERSION = 1
+
+
+def is_valid_profile_id(profile_id: Any) -> bool:
+    return isinstance(profile_id, str) and bool(PROFILE_ID_RE.match(profile_id))
+
+
+def sanitize_profile_id(raw: Any) -> str:
+    """Turn an arbitrary string into a safe, non-empty profile id."""
+    text = str(raw or "").strip().lower()
+    text = re.sub(r"[^a-z0-9_-]+", "-", text).strip("-_")
+    return text[:48] or "profile"
+
+
+def unique_profile_id(base: str, existing: set[str]) -> str:
+    """Return ``base`` or ``base-2``, ``base-3``, ... not present in ``existing``."""
+    root = sanitize_profile_id(base)
+    taken = {str(x).lower() for x in existing} | {x.lower() for x in BUILTIN_IDS}
+    candidate = root
+    n = 2
+    while candidate.lower() in taken:
+        candidate = f"{root}-{n}"
+        n += 1
+    return candidate
+
+
+def export_profile_document(profile: Profile) -> dict[str, Any]:
+    """Envelope written by the GUI's Export button (also accepted bare)."""
+    return {
+        "format": PROFILE_EXPORT_FORMAT,
+        "version": PROFILE_EXPORT_VERSION,
+        "profile": profile.to_dict(),
+    }
+
+
+def parse_profile_export(data: Any) -> Profile:
+    """Parse an exported profile document, or a plain profile JSON object."""
+    if not isinstance(data, dict):
+        raise ValueError("ไฟล์โปรไฟล์ต้องเป็น JSON object")
+    payload: Any = data
+    if "profile" in data and (
+        str(data.get("format") or "") == PROFILE_EXPORT_FORMAT or isinstance(data.get("profile"), dict)
+    ):
+        version = data.get("version", PROFILE_EXPORT_VERSION)
+        if isinstance(version, (int, float)) and version > PROFILE_EXPORT_VERSION:
+            raise ValueError(f"ไฟล์โปรไฟล์เวอร์ชัน {version} ใหม่เกินกว่าโปรแกรมนี้จะอ่านได้")
+        payload = data.get("profile")
+    return Profile.from_dict(payload)
+
+
+def export_profile_to_file(profile: Profile, path: Path) -> Path:
+    target = Path(path)
+    target.write_text(
+        json.dumps(export_profile_document(profile), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return target
+
+
+def load_profile_from_file(path: Path) -> Profile:
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"อ่านไฟล์ไม่ได้: {exc}") from exc
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"ไฟล์ไม่ใช่ JSON ที่ถูกต้อง: {exc}") from exc
+    return parse_profile_export(data)
+
+
 class ProfileStore:
     def __init__(self, directory: Path):
         self.dir = Path(directory)
@@ -149,12 +234,25 @@ class ProfileStore:
         return self._profiles.get(profile_id)
 
     def save(self, profile: Profile) -> None:
+        if not is_valid_profile_id(profile.id):
+            raise ValueError(f"profile id ไม่ถูกต้อง: {profile.id!r}")
         self.dir.mkdir(parents=True, exist_ok=True)
         atomic_write_text(
             self.dir / f"{profile.id}.json",
             json.dumps(profile.to_dict(), ensure_ascii=False, indent=2),
         )
         self._profiles[profile.id] = profile
+
+    def import_profile(self, profile: Profile) -> Profile:
+        """Save ``profile`` under a fresh, safe id (never overwrites existing)."""
+        existing = {p.id for p in self.load_all()}
+        existing |= set(self._profiles)
+        new_id = unique_profile_id(profile.id, existing)
+        data = profile.to_dict()
+        data["id"] = new_id
+        imported = Profile.from_dict(data)
+        self.save(imported)
+        return imported
 
     def delete(self, profile_id: str) -> bool:
         if profile_id in BUILTIN_IDS:
