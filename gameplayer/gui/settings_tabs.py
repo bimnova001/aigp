@@ -122,8 +122,8 @@ class SettingsTabsMixin:
 
         layout.addWidget(self._section_title("ปุ่มควบคุม (bindings)"))
         kb_hint = QLabel(
-            "คลิกปุ่มบนคีย์บอร์ดด้านล่าง แล้วเลือกว่าให้ AI ทำ action อะไร "
-            "(เช่น กด A → left) — เลือกเสร็จบันทึกโปรไฟล์อัตโนมัติ",
+            "คลิกปุ่มบนคีย์บอร์ดด้านล่าง แล้วเลือก action หรือพิมพ์ชื่อ action เองก็ได้ "
+            "(เช่น ใช้ skill ๆลๆ) — เลือกเสร็จบันทึกโปรไฟล์อัตโนมัติ",
             page,
         )
         kb_hint.setObjectName("placeholder")

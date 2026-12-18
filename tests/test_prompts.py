@@ -133,6 +133,12 @@ def test_profile_prompt_info_lists_bindings_and_packs():
     assert "mc_sprint_forward" in info
     generic = profile_prompt_info(BUILTIN_PROFILES()[0], reg)
     assert "mc_sprint_forward" not in generic
+    assert "Custom actions" not in generic
+
+    custom = Profile(id="c", name="Custom", bindings={"ใช้ skill ๆลๆ": "r"})
+    custom_info = profile_prompt_info(custom, reg)
+    assert "ใช้ skill ๆลๆ=r" in custom_info
+    assert "Custom actions" in custom_info and "press_key" in custom_info
 
 
 def test_format_elapsed():

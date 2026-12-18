@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPushButton,
@@ -86,13 +87,39 @@ def key_label(token: str) -> str:
 
 
 def actions_by_key(bindings: dict[str, str]) -> dict[str, list[str]]:
-    """Reverse an action→key mapping into key→[actions] (in BINDING_NAMES order)."""
+    """Reverse an action→key mapping into key→[actions].
+
+    Standard actions come first in BINDING_NAMES order, followed by any
+    user-defined (custom) actions in their stored order.
+    """
+    ordered = [n for n in BINDING_NAMES if n in bindings]
+    ordered.extend(n for n in bindings if n not in BINDING_NAMES)
     out: dict[str, list[str]] = {}
-    for name in BINDING_NAMES:
+    for name in ordered:
         token = str(bindings.get(name) or "").strip().lower()
         if token:
             out.setdefault(token, []).append(name)
     return out
+
+
+def normalize_action_name(action: str | None) -> str:
+    """Trim a typed action name; known actions are lowercased to canonical names."""
+    text = " ".join(str(action or "").split())
+    if not text:
+        return ""
+    if text.lower() in BINDING_NAMES:
+        return text.lower()
+    return text
+
+
+def action_short(name: str) -> str:
+    """Short tag drawn on a key; full names are in the tooltip."""
+    if name in ACTION_SHORT:
+        return ACTION_SHORT[name]
+    return name if len(name) <= 4 else name[:4] + "…"
+
+
+CUSTOM_ACTION_MAX_LEN = 60
 
 
 class BindingDialog(QDialog):
@@ -101,10 +128,11 @@ class BindingDialog(QDialog):
     def __init__(self, token: str, actions: list[str] | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._token = str(token).strip().lower()
-        self._actions = [a for a in (actions or []) if a in BINDING_NAMES]
+        self._actions = [normalize_action_name(a) for a in (actions or [])]
+        self._actions = [a for a in self._actions if a]
         self._chosen = ""
         self.setWindowTitle(f"ปุ่ม {key_label(self._token)} ใช้ทำอะไร?")
-        self.resize(380, 440)
+        self.resize(420, 500)
 
         layout = QVBoxLayout(self)
         layout.setSpacing(8)
@@ -126,13 +154,37 @@ class BindingDialog(QDialog):
         unbind.setData(Qt.ItemDataRole.UserRole, "")
         self.action_list.addItem(unbind)
 
-        if self._actions:
-            row = BINDING_NAMES.index(self._actions[0]) if self._actions[0] in BINDING_NAMES else 0
+        standard_actions = [a for a in self._actions if a in BINDING_NAMES]
+        custom_actions = [a for a in self._actions if a not in BINDING_NAMES]
+        if standard_actions:
+            row = BINDING_NAMES.index(standard_actions[0])
         else:
             row = len(BINDING_NAMES)
         self.action_list.setCurrentRow(row)
-        self.action_list.itemDoubleClicked.connect(lambda _item: self._accept_current())
+        self.action_list.itemClicked.connect(lambda _item: self.custom_edit.clear())
+        self.action_list.itemDoubleClicked.connect(self._accept_item)
         layout.addWidget(self.action_list, 1)
+
+        custom_hint = QLabel(
+            "หรือพิมพ์ชื่อ action เอง (ไม่บังคับ) เช่น ใช้ skill ๆลๆ — "
+            "ถ้าพิมพ์ไว้จะใช้ข้อความนี้แทนรายการที่เลือก",
+            self,
+        )
+        custom_hint.setWordWrap(True)
+        custom_hint.setObjectName("placeholder")
+        layout.addWidget(custom_hint)
+        self.custom_edit = QLineEdit(self)
+        self.custom_edit.setMaxLength(CUSTOM_ACTION_MAX_LEN)
+        self.custom_edit.setPlaceholderText("พิมพ์ action อิสระ เช่น ใช้ skill ๆลๆ")
+        self.custom_edit.setToolTip(
+            "พิมพ์ชื่อ action ที่ต้องการได้เลยสำหรับเกมนี้ — เว้นว่างเพื่อใช้รายการที่เลือกด้านบน"
+        )
+        self.custom_edit.setClearButtonEnabled(True)
+        if not standard_actions and custom_actions:
+            self.custom_edit.setText(custom_actions[0])
+        self.custom_edit.returnPressed.connect(self._accept_current)
+        layout.addWidget(self.custom_edit)
+        self.custom_edit.setFocus()
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
@@ -146,13 +198,21 @@ class BindingDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
-    def _accept_current(self) -> None:
-        item = self.action_list.currentItem()
+    def _accept_item(self, item: QListWidgetItem | None) -> None:
         self._chosen = str(item.data(Qt.ItemDataRole.UserRole) or "") if item is not None else ""
         self.accept()
 
+    def _accept_current(self) -> None:
+        typed = normalize_action_name(self.custom_edit.text())
+        if typed:
+            self._chosen = typed
+        else:
+            item = self.action_list.currentItem()
+            self._chosen = str(item.data(Qt.ItemDataRole.UserRole) or "") if item is not None else ""
+        self.accept()
+
     def chosen(self) -> str:
-        """The selected action name, or ``""`` for "do not use this key"."""
+        """The typed custom action, the selected action, or ``""`` to unbind."""
         return self._chosen
 
 
@@ -197,7 +257,7 @@ class KeyboardMapper(QWidget):
             label = key_label(token)
             token_desc = TOKEN_TOOLTIPS.get(token, label)
             if actions:
-                short = "/".join(ACTION_SHORT.get(a, a) for a in actions)
+                short = "/".join(action_short(a) for a in actions)
                 btn.setText(f"{label}\n{short}")
                 btn.setToolTip(f"{token_desc} → " + ", ".join(BINDING_LABELS.get(a, a) for a in actions))
                 bound = True

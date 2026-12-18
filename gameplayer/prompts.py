@@ -8,7 +8,7 @@ from typing import Any, Iterable
 
 from .config import AppConfig
 from .models import ActiveIntentInfo
-from .profiles import CHANNELS, Profile
+from .profiles import BINDING_NAMES, CHANNELS, Profile
 from .skills.registry import Param, SkillRegistry, ToolSpec
 
 
@@ -191,6 +191,14 @@ def profile_prompt_info(profile: Profile, registry: SkillRegistry) -> str:
         f"Cursor mode: {profile.cursor_mode}",
         f"Extra pack tools: {tools_txt}",
     ]
+    custom = {name: key for name, key in bindings.items() if name not in BINDING_NAMES}
+    if custom:
+        custom_txt = ", ".join(f"{name}={key}" for name, key in custom.items())
+        lines.append(
+            f"Custom actions (game-specific labels defined by the user): {custom_txt}. "
+            "Trigger a custom action with press_key(key=<bound key>) for a keyboard key; "
+            "mouse buttons are triggered with click_at (or the matching attack/use tool)."
+        )
     return "\n".join(lines)
 
 

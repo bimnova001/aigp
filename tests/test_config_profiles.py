@@ -136,6 +136,21 @@ def test_data_dir_uses_localappdata(monkeypatch, tmp_path: Path):
     assert str(d).startswith(str(tmp_path))
 
 
+def test_custom_action_binding_is_kept_and_unbound_when_empty():
+    prof = Profile(
+        id="custom",
+        name="Custom",
+        bindings={"ใช้ skill ๆลๆ": "r", "ว่าง": "", "jump": "k"},
+    )
+    eff = prof.effective_bindings()
+    assert eff["ใช้ skill ๆลๆ"] == "r"
+    assert "ว่าง" not in eff
+    assert eff["jump"] == "k"
+    assert eff["forward"] == "w"  # defaults still apply
+    again = Profile.from_dict(prof.to_dict())
+    assert again.effective_bindings()["ใช้ skill ๆลๆ"] == "r"
+
+
 def test_explicit_empty_binding_unbinds_default():
     prof = Profile(id="x", name="X", bindings={"left": "", "jump": "k"})
     eff = prof.effective_bindings()

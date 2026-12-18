@@ -49,9 +49,12 @@ class Profile:
         binding without falling back to it.
         """
         out = dict(DEFAULT_BINDINGS)
-        for key, value in (self.bindings or {}).items():
-            if key not in DEFAULT_BINDINGS:
+        for raw_key, value in (self.bindings or {}).items():
+            key = str(raw_key).strip() if isinstance(raw_key, str) else ""
+            if not key:
                 continue
+            if key.lower() in DEFAULT_BINDINGS:
+                key = key.lower()
             token = value.strip().lower() if isinstance(value, str) else ""
             if token:
                 out[key] = token

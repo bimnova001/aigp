@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
@@ -20,7 +21,7 @@ from ..profiles import (
 )
 from ..winapi import list_process_names, list_windows
 from .constants import MAX_WINDOW_THUMBNAILS
-from .keyboard import BindingDialog, key_label
+from .keyboard import BindingDialog, key_label, normalize_action_name
 from .widgets import pil_to_pixmap
 
 
@@ -28,6 +29,7 @@ class ProfilesMixin:
 
     # ================================================================== profiles
     def _init_profiles(self) -> None:
+        self._custom_bindings: dict[str, str] = {}
         profiles = self.profile_store.load_all()
         self.profiles = profiles
         self.profile_combo.blockSignals(True)
@@ -99,6 +101,9 @@ class ProfilesMixin:
             bindings = prof.effective_bindings()
             for name, edit in self.binding_edits.items():
                 edit.setText(bindings.get(name, ""))
+            self._custom_bindings = {
+                name: key for name, key in bindings.items() if name not in BINDING_NAMES
+            }
             idx = self.cursor_combo.findData(prof.cursor_mode)
             self.cursor_combo.setCurrentIndex(idx if idx >= 0 else 0)
             self.online_risk_check.setChecked(bool(prof.online_risk))
@@ -118,6 +123,9 @@ class ProfilesMixin:
         bindings: dict[str, str] = {}
         for name, edit in self.binding_edits.items():
             bindings[name] = edit.text().strip().lower()
+        for name, key in getattr(self, "_custom_bindings", {}).items():
+            if name not in BINDING_NAMES and key:
+                bindings[name] = key
         packs = [name for name, cb in self.pack_checks.items() if cb.isChecked()]
         return Profile(
             id=pid,
@@ -153,12 +161,15 @@ class ProfilesMixin:
 
     # ================================================================== keyboard mapping
     def _effective_bindings_from_form(self) -> dict[str, str]:
-        """action → key tokens currently typed in the form (empty = unbound)."""
+        """action → key tokens currently in the form, including custom actions."""
         out: dict[str, str] = {}
         for name, edit in self.binding_edits.items():
             value = edit.text().strip().lower()
             if value:
                 out[name] = value
+        for name, key in getattr(self, "_custom_bindings", {}).items():
+            if name not in BINDING_NAMES and key:
+                out[name] = key
         return out
 
     def _refresh_keyboard_from_form(self) -> None:
@@ -166,7 +177,7 @@ class ProfilesMixin:
 
     def _on_keyboard_key_clicked(self, token: str) -> None:
         eff = self._effective_bindings_from_form()
-        actions = [name for name in BINDING_NAMES if eff.get(name) == token]
+        actions = [name for name, key in eff.items() if key == token]
         dlg = BindingDialog(token, actions, self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
@@ -175,31 +186,36 @@ class ProfilesMixin:
     def apply_key_binding(self, token: str, action: str | None) -> None:
         """Bind ``token`` to ``action`` (or unbind it when action is empty).
 
-        A key can drive only one action and an action holds only one key, so
-        both the key's and the action's previous mappings are cleared first.
-        The profile is saved immediately through the form's change handler.
+        ``action`` may be one of the standard names or any custom label the
+        user typed (e.g. "ใช้ skill ๆลๆ"). A key drives only one action and an
+        action holds only one key, so both the key's and the action's previous
+        mappings are cleared first; the profile is saved immediately.
         """
         token = str(token or "").strip().lower()
         if not token:
             return
         eff = self._effective_bindings_from_form()
-        new_bindings = {name: eff.get(name, "") for name in BINDING_NAMES}
-        for name in BINDING_NAMES:
-            if new_bindings[name] == token:
-                new_bindings[name] = ""
-        chosen = str(action or "").strip().lower()
-        if chosen and chosen in BINDING_NAMES:
-            new_bindings[chosen] = token
-        else:
-            chosen = ""
+        keep = {name: key for name, key in eff.items() if key != token}
+        chosen = normalize_action_name(action)
+        if chosen:
+            chosen_low = chosen.lower()
+            keep = {name: key for name, key in keep.items() if name.lower() != chosen_low}
+            keep[chosen] = token
+        new_std = {name: "" for name in BINDING_NAMES}
+        customs: dict[str, str] = {}
+        for name, key in keep.items():
+            if name in BINDING_NAMES:
+                new_std[name] = key
+            else:
+                customs[name] = key
+        self._custom_bindings = customs
         self._loading_profile = True
         try:
             for name, edit in self.binding_edits.items():
-                edit.setText(new_bindings.get(name, ""))
+                edit.setText(new_std.get(name, ""))
         finally:
             self._loading_profile = False
         self._on_profile_form_changed()
-        self._refresh_keyboard_from_form()
         if chosen:
             self.banner.show_banner(
                 "success",

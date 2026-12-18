@@ -511,6 +511,74 @@ def test_keyboard_mapper_click_binds_and_unbinds_keys(window, monkeypatch):
     window.close()
 
 
+def test_custom_action_can_be_typed_in_dialog_and_saved(window):
+    from gameplayer.gui.keyboard import BindingDialog
+    from gameplayer.profiles import BINDING_NAMES
+
+    idx = window.profile_combo.findData("generic")
+    window.profile_combo.setCurrentIndex(idx)
+    kb = window.keyboard
+    custom = "ใช้ skill ๆลๆ"
+
+    # Typing custom text overrides the list selection; clicking a list item clears it.
+    dlg = BindingDialog("r", [], window)
+    dlg.custom_edit.setText(custom)
+    dlg._accept_current()
+    assert dlg.chosen() == custom
+
+    dlg = BindingDialog("r", [custom], window)
+    assert dlg.custom_edit.text() == custom  # existing custom action is prefilled
+    dlg.action_list.itemClicked.emit(dlg.action_list.item(0))
+    assert dlg.custom_edit.text() == ""  # picking a list item overrides typing
+    dlg.custom_edit.setText("Jump")
+    dlg._accept_current()
+    assert dlg.chosen() == "jump"  # known action names are canonicalized
+
+    # Bind a custom action to R: it is saved immediately and shown on the key.
+    window.apply_key_binding("r", custom)
+    saved = window.profile_store.get("generic")
+    assert saved.bindings[custom] == "r"
+    assert saved.effective_bindings()[custom] == "r"
+    assert saved.bindings["forward"] == "w"
+    assert "R" in kb.button_text("r")
+    assert custom in kb.button("r").toolTip()
+    assert kb.button("r").property("bound") is True
+
+    # Moving the custom action to T frees R; rebinding R to a standard action works.
+    window.apply_key_binding("t", custom)
+    saved = window.profile_store.get("generic")
+    assert saved.effective_bindings()[custom] == "t"
+    assert "r" not in saved.effective_bindings().values()
+    assert custom not in kb.button("r").toolTip()
+    window.apply_key_binding("r", "jump")
+    saved = window.profile_store.get("generic")
+    assert saved.effective_bindings()["jump"] == "r"
+    assert saved.effective_bindings()[custom] == "t"
+
+    # Reloading the profile restores the custom action into the form and keyboard.
+    mc_idx = window.profile_combo.findData("minecraft")
+    window.profile_combo.setCurrentIndex(mc_idx)
+    window.profile_combo.setCurrentIndex(window.profile_combo.findData("generic"))
+    assert custom in window._custom_bindings and window._custom_bindings[custom] == "t"
+    assert custom in kb.button("t").toolTip()
+    assert window._collect_profile_from_form().bindings[custom] == "t"
+
+    # Unbinding clears the custom action for good.
+    window.apply_key_binding("t", None)
+    saved = window.profile_store.get("generic")
+    assert custom not in saved.effective_bindings()
+    assert custom not in window._custom_bindings
+    assert custom not in kb.button("t").toolTip()
+    assert window.banner.kind() == "info"
+
+    # Unbind choice leaves the custom edit able to fall through to "".
+    dlg = BindingDialog("t", [], window)
+    dlg.action_list.setCurrentRow(len(BINDING_NAMES))
+    dlg._accept_current()
+    assert dlg.chosen() == ""
+    window.close()
+
+
 def test_profile_export_and_import_buttons(window, tmp_path, monkeypatch):
     import json
 
