@@ -577,3 +577,117 @@ def test_cancel_during_waiting_user_ends_job(make_orch, server):
     assert evpayloads(ns, "done")[-1]["status"] == "cancelled"
     time.sleep(0.2)
     assert len(server.requests) == 1
+
+
+def test_duplicate_click_with_unchanged_frame_is_blocked_and_pauses(make_orch, server):
+    same_click = tc("click_at", x=765, y=648, button="left")
+    script = [{"content": "", "tool_calls": [same_click]}] * 5
+    script.append({"content": "", "tool_calls": [tc("finish", summary="ok")]})
+    ns = make_orch(config=AppConfig(cycle_min_delay_ms=100), script=script)
+    orch = ns.orch
+    assert orch.start_job("win the game")
+
+    assert orch.wait_for(lambda: orch.snapshot()["state"] == "paused", 4.0)
+    snap = orch.snapshot()
+    assert snap["pause_reason"] == "model_loop"
+    assert "ซ้ำ" in snap["pause_message"]
+    assert snap["steps"] == 5
+    assert len(server.requests) == 5
+    # identical action only executed twice; the rest were rejected with feedback
+    presses = [ev for ev in ns.backend.timeline if ev[1] == "press" and ev[2] == "mouse_left"]
+    assert len(presses) == 2
+    # the model saw duplicate_action feedback in the next request
+    tool_msgs = [m for m in server.requests[3]["messages"] if m.get("role") == "tool"]
+    last = json.loads(tool_msgs[-1]["content"])
+    assert last["ok"] is False
+    assert "duplicate_action" in last["error"]
+    assert last["repeat_count"] == 3 and last["screenshot_unchanged_steps"] == 2
+    # state text did warn the model that the screenshot had stopped changing
+    user_msgs = [m for m in server.requests[3]["messages"] if m.get("role") == "user"]
+    assert "screenshot has not changed" in user_msgs[-1]["content"]
+    # logs the loop guard event
+    run_dir = ns.store_dir
+    log_files = list(run_dir.glob("*/run.jsonl"))
+    assert log_files
+    assert "loop_guard" in log_files[0].read_text(encoding="utf-8")
+
+    # resuming clears the streak; the model can finish normally
+    orch.resume()
+    assert orch.wait_for(lambda: orch.snapshot()["state"] == "idle", 4.0)
+    assert evpayloads(ns, "done")[-1]["status"] == "finished"
+    assert orch.snapshot()["steps"] == 6
+
+
+def test_changing_coordinates_breaks_duplicate_streak(make_orch, server):
+    script = [
+        {"content": "", "tool_calls": [tc("click_at", x=100, y=100, button="left")]},
+        {"content": "", "tool_calls": [tc("click_at", x=100, y=100, button="left")]},
+        {"content": "", "tool_calls": [tc("click_at", x=100, y=100, button="left")]},
+        {"content": "", "tool_calls": [tc("click_at", x=200, y=150, button="left")]},
+        {"content": "", "tool_calls": [tc("finish", summary="ok")]},
+    ]
+    ns = make_orch(config=AppConfig(cycle_min_delay_ms=100), script=script)
+    orch = ns.orch
+    assert orch.start_job("try different spots")
+    assert orch.wait_for(lambda: len(evpayloads(ns, "done")) >= 1, 5.0)
+    assert orch.wait_for(lambda: orch.snapshot()["state"] == "idle", 1.0)
+    assert evpayloads(ns, "done")[-1]["status"] == "finished"
+    assert orch.snapshot()["steps"] == 5
+    msgs = server.requests[4]["messages"]
+    click_results = [
+        json.loads(m["content"])
+        for m in msgs
+        if m.get("role") == "tool" and m.get("tool_name") == "click_at"
+    ]
+    assert len(click_results) == 4
+    assert [r.get("ok") for r in click_results] == [True, True, False, True]
+    assert "duplicate_action" in click_results[2]["error"]
+    presses = [ev for ev in ns.backend.timeline if ev[1] == "press" and ev[2] == "mouse_left"]
+    assert len(presses) >= 2
+
+
+def test_repeated_action_allowed_while_frame_changes(make_orch, server):
+    from PIL import ImageDraw
+
+    from gameplayer.models import Frame
+    from tests.fakes import FakeCapture, make_frame_image
+
+    class ChangingCapture(FakeCapture):
+        def __init__(self):
+            super().__init__()
+            self._n = 0
+
+        def grab(self):
+            with self._lock:
+                self.grab_calls += 1
+                self._n += 1
+                img = make_frame_image()
+                draw = ImageDraw.Draw(img)
+                color = (250, 40, 40) if self._n % 2 else (40, 40, 250)
+                draw.rectangle([0, 0, img.width, img.height // 2], fill=color)
+                return Frame(image=img, timestamp=time.time(), client_rect=self.rect, source="fake")
+
+    same_click = tc("click_at", x=300, y=300, button="left")
+    script = [{"content": "", "tool_calls": [same_click]}] * 4
+    script.append({"content": "", "tool_calls": [tc("finish", summary="ok")]})
+    ns = make_orch(
+        config=AppConfig(cycle_min_delay_ms=100),
+        script=script,
+        capture=ChangingCapture(),
+    )
+    orch = ns.orch
+    assert orch.start_job("rapid clicking on animated game")
+    assert orch.wait_for(lambda: len(evpayloads(ns, "done")) >= 1, 6.0)
+    assert orch.wait_for(lambda: orch.snapshot()["state"] == "idle", 1.0)
+    assert evpayloads(ns, "done")[-1]["status"] == "finished"
+    # all four identical calls were accepted (none blocked as duplicate_action)
+    msgs = server.requests[4]["messages"]
+    click_results = [
+        json.loads(m["content"])
+        for m in msgs
+        if m.get("role") == "tool" and m.get("tool_name") == "click_at"
+    ]
+    assert len(click_results) == 4
+    assert all(r.get("ok") is True for r in click_results)
+    presses = [ev for ev in ns.backend.timeline if ev[1] == "press" and ev[2] == "mouse_left"]
+    assert len(presses) >= 1

@@ -113,7 +113,8 @@ def test_system_prompt_mentions_continuation_rules_and_extra():
     prompt = build_system_prompt(prof, cfg)
     low = prompt.lower()
     for needle in ("continue", "until you replace or stop", "do not repeat", "0-1000",
-                   "finish", "ask_user", "win", "alt", "look", "click_at", "wait", "stop_all"):
+                   "finish", "ask_user", "win", "alt", "look", "click_at", "wait", "stop_all",
+                   "duplicate_action"):
         assert needle in low, needle
     assert prof.system_prompt_extra in prompt
     assert "15" in prompt  # intent cap seconds mentioned
@@ -178,6 +179,16 @@ def test_format_state_text_lists_intents_events_instructions():
     empty = format_state_text(step=0, active_elapsed=5.0, goal="g", intents=[], events=[], instructions=[])
     assert "(none)" in empty
     assert "User instructions:" not in empty
+    assert "WARNING" not in empty
+
+    stalled = format_state_text(
+        step=4, active_elapsed=9.0, goal="g", intents=[], events=[], instructions=[], stalled_steps=3
+    )
+    assert "WARNING" in stalled and "3 steps" in stalled
+    not_stalled = format_state_text(
+        step=4, active_elapsed=9.0, goal="g", intents=[], events=[], instructions=[], stalled_steps=1
+    )
+    assert "WARNING" not in not_stalled
 
 
 def test_conversation_build_trims_history_and_strips_old_images():

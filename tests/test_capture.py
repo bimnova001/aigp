@@ -106,3 +106,100 @@ def test_grab_window_thumbnail_downscales_or_none(tk_window):
     assert thumb is not None
     assert thumb.width <= 80 and thumb.height <= 60
     assert grab_window_thumbnail(0) is None
+
+
+def test_thumbnail_ignores_covering_always_on_top_window(tk_root):
+    import tkinter as tk
+
+    from gameplayer.capture import grab_window_thumbnail
+    from gameplayer.winapi import set_window_topmost, set_window_below
+
+    root = tk_root
+    game = tk.Toplevel(root)
+    game.title("AIGP game under test")
+    game.geometry("300x200+120+140")
+    game.configure(bg="#203040")
+    cover = tk.Toplevel(root)
+    cover.title("AIGP covering app")
+    cover.geometry("320x220+110+130")
+    cover.configure(bg="#c02020")
+    try:
+        _pump(root, 0.4)
+        game_hwnd = int(game.wm_frame(), 16)
+        cover_hwnd = int(cover.wm_frame(), 16)
+        set_window_topmost(cover_hwnd)
+        _pump(root, 0.2)
+        thumb = grab_window_thumbnail(game_hwnd, max_size=(160, 120))
+        assert thumb is not None
+        r, g, b = thumb.convert("RGB").getpixel((thumb.width // 2, thumb.height // 2))
+        # the game's dark blue background, not the red cover window
+        assert b > r and b > 40 and r < 100
+    finally:
+        try:
+            set_window_below(cover_hwnd)
+        except Exception:
+            pass
+        for w in (cover, game):
+            try:
+                w.destroy()
+            except tk.TclError:
+                pass
+
+
+def test_win32_topmost_guard_lowers_without_stealing_focus(tk_root):
+    import tkinter as tk
+
+    from gameplayer.winapi import (
+        client_rect_on_screen,
+        get_foreground_hwnd,
+        is_window_topmost,
+        root_window_at_point,
+        set_foreground_hwnd,
+        set_window_below,
+        set_window_topmost,
+    )
+
+    root = tk_root
+    game = tk.Toplevel(root)
+    game.title("AIGP target game")
+    game.geometry("300x200+120+140")
+    game.configure(bg="#203040")
+    cover = tk.Toplevel(root)
+    cover.title("AIGP topmost app")
+    cover.geometry("360x260+90+110")
+    cover.configure(bg="#c02020")
+    try:
+        _pump(root, 0.4)
+        game_hwnd = int(game.wm_frame(), 16)
+        cover_hwnd = int(cover.wm_frame(), 16)
+        set_window_topmost(cover_hwnd)
+        set_foreground_hwnd(game_hwnd)
+        _pump(root, 0.2)
+        rect = client_rect_on_screen(game_hwnd)
+        assert rect is not None
+        px, py = rect.x + rect.width // 2, rect.y + rect.height // 2
+        assert root_window_at_point(px, py) == cover_hwnd
+
+        # guard suspend: app no longer intercepts the click, focus stays on game
+        assert set_window_below(cover_hwnd)
+        _pump(root, 0.15)
+        assert is_window_topmost(cover_hwnd) is False
+        assert root_window_at_point(px, py) == game_hwnd
+        assert get_foreground_hwnd() == game_hwnd
+
+        # guard restore: app visible on top again, game still owns the foreground
+        assert set_window_topmost(cover_hwnd)
+        _pump(root, 0.15)
+        assert is_window_topmost(cover_hwnd) is True
+        assert root_window_at_point(px, py) == cover_hwnd
+        assert get_foreground_hwnd() == game_hwnd
+    finally:
+        try:
+            set_window_below(cover_hwnd)
+        except Exception:
+            pass
+        for w in (cover, game):
+            try:
+                w.destroy()
+            except tk.TclError:
+                pass

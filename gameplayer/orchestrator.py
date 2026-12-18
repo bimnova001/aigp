@@ -8,6 +8,7 @@ intents at ~60 Hz independently of the model turn loop.
 """
 from __future__ import annotations
 
+import json
 import threading
 import time
 from collections import deque
@@ -30,6 +31,44 @@ from .prompts import (
 )
 from .skills.registry import SkillRegistry
 from .store import RunStore
+
+
+# Loop guard: identical game actions are allowed twice in a row while the
+# screenshot does not change; from the third time they are rejected with
+# feedback instead of being executed, and after LOOP_PAUSE_AFTER consecutive
+# repeats the job pauses so the user can take over.
+REPEAT_ALLOW = 2
+LOOP_PAUSE_AFTER = 5
+_NON_ACTION_TOOLS = {"finish", "ask_user", "stop", "stop_all", "wait"}
+_FRAME_SIG_SIZE = 16
+
+
+def _frame_signature(image: Any) -> bytes:
+    """Small grayscale signature used to detect an unchanged screenshot."""
+    try:
+        return image.convert("L").resize((_FRAME_SIG_SIZE, _FRAME_SIG_SIZE)).tobytes()
+    except Exception:
+        return b""
+
+
+def _frames_match(a: bytes | None, b: bytes | None) -> bool:
+    if not a or not b or len(a) != len(b):
+        return False
+    if a == b:
+        return True
+    total = 0
+    for x, y in zip(a, b):
+        total += abs(x - y)
+    # tolerate tiny codec/antialias noise while ignoring real board changes
+    return total <= 2 * len(a)
+
+
+def _action_signature(name: str, args: Any) -> str:
+    try:
+        norm = json.dumps(args, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    except Exception:
+        norm = repr(args)
+    return f"{name}:{norm}"
 
 
 class ForegroundController(Protocol):
@@ -130,6 +169,11 @@ class Orchestrator:
         self._writer: Any = None
         self._turn_events_snapshot: list[dict] = []
         self._turn_instructions_snapshot: list[str] = []
+        # ---- loop guard (unchanged frame + repeated identical action) ----
+        self._last_frame_sig: bytes | None = None
+        self._same_frame_steps = 0
+        self._last_action_key: str | None = None
+        self._repeat_streak = 0
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -401,6 +445,10 @@ class Orchestrator:
         self._active_cancel = threading.Event()
         self._turn_events_snapshot = []
         self._turn_instructions_snapshot = []
+        self._last_frame_sig = None
+        self._same_frame_steps = 0
+        self._last_action_key = None
+        self._repeat_streak = 0
 
         system_prompt = build_system_prompt(self._profile, cfg)
         goal_info = profile_prompt_info(self._profile, self._registry)
@@ -508,6 +556,8 @@ class Orchestrator:
         self._pause_reason = None
         self._pause_message = ""
         self._wait_until_active = None
+        self._last_action_key = None
+        self._repeat_streak = 0
         self._state = RunState.RUNNING
         self._executor.set_mode(ExecutorMode.RUNNING)
         self._next_turn_at = 0.0
@@ -520,7 +570,7 @@ class Orchestrator:
             return
         self._state = RunState.PAUSED
         self._pause_reason = reason
-        if reason not in ("capture_failed", "model_error", "model_idle"):
+        if reason not in ("capture_failed", "model_error", "model_idle", "model_loop"):
             self._pause_message = ""
         self._executor.set_mode(ExecutorMode.PAUSED)
         self._log({"event": "state", "state": "paused", "reason": reason, "message": self._pause_message})
@@ -529,7 +579,7 @@ class Orchestrator:
                 "kind": "warn",
                 "text": "เกมไม่มีโฟกัส — กด เล่นต่อ เพื่อคืนโฟกัสให้เกม หรือ ยกเลิก",
             })
-        elif reason in ("capture_failed", "model_error", "model_idle") and self._pause_message:
+        elif reason in ("capture_failed", "model_error", "model_idle", "model_loop") and self._pause_message:
             self._emit("banner", {"kind": "error", "text": self._pause_message})
         self._emit_state()
 
@@ -685,6 +735,9 @@ class Orchestrator:
             intents = self._executor.status()
             events_snapshot = list(self._events)
             instructions_snapshot = list(self._instructions)
+            frame_sig = _frame_signature(processed.image)
+            frame_same = _frames_match(self._last_frame_sig, frame_sig)
+            pending_same = self._same_frame_steps + 1 if frame_same else 0
             state_text = format_state_text(
                 step=self._steps,
                 active_elapsed=active_elapsed,
@@ -692,6 +745,7 @@ class Orchestrator:
                 intents=intents,
                 events=events_snapshot,
                 instructions=instructions_snapshot,
+                stalled_steps=pending_same,
             )
             self._conversation.add_user(state_text, processed.jpeg)
             messages = self._conversation.build(
@@ -749,6 +803,8 @@ class Orchestrator:
             self._steps += 1
             step_no = self._steps
             self._consecutive_errors = 0
+            self._last_frame_sig = frame_sig
+            self._same_frame_steps = pending_same
             for _ in range(min(len(self._turn_events_snapshot), len(self._events))):
                 self._events.popleft()
             for _ in range(min(len(self._turn_instructions_snapshot), len(self._instructions))):
@@ -792,6 +848,14 @@ class Orchestrator:
             for tc in tool_calls:
                 name = str(tc.get("name") or "")
                 args = tc.get("arguments")
+                blocked = self._loop_gate_locked(name, args)
+                if blocked is not None:
+                    self._log({"event": "tool", "step": step_no, "name": name, "args": args, "result": blocked})
+                    self._conversation.add_tool_result(name, blocked)
+                    self._emit("tool", {"step": step_no, "name": name, "args": args, "result": blocked})
+                    if self._pause_requested == "model_loop":
+                        break
+                    continue
                 result, special = self._execute_tool_call(name, args)
                 if special is not None:
                     kind, val = special
@@ -840,6 +904,63 @@ class Orchestrator:
                 self._log({"event": "tool", "step": step_no, "name": name, "args": tc.get("arguments"), "result": result})
                 self._conversation.add_tool_result(name, result)
                 self._emit("tool", {"step": step_no, "name": name, "args": tc.get("arguments"), "result": result})
+
+    # ------------------------------------------------------------------ loop guard
+    def _loop_gate_locked(self, name: str, args: Any) -> dict[str, Any] | None:
+        """Reject an identical action repeated while the screenshot is unchanged.
+
+        Returns an error result to send back to the model instead of executing,
+        or None when the call may proceed. Also schedules a pause after enough
+        consecutive repeats so a stuck model cannot spin forever.
+        """
+        if name in _NON_ACTION_TOOLS or name not in self._enabled_tools:
+            self._last_action_key = None
+            self._repeat_streak = 0
+            return None
+        key = _action_signature(name, args)
+        if key == self._last_action_key:
+            self._repeat_streak += 1
+        else:
+            self._last_action_key = key
+            self._repeat_streak = 1
+        if self._repeat_streak <= REPEAT_ALLOW or self._same_frame_steps < 1:
+            return None
+        streak = self._repeat_streak
+        try:
+            args_txt = json.dumps(args, ensure_ascii=False, sort_keys=True, default=str)
+        except Exception:
+            args_txt = repr(args)
+        if len(args_txt) > 120:
+            args_txt = args_txt[:117] + "..."
+        result: dict[str, Any] = {
+            "ok": False,
+            "tool": name,
+            "error": (
+                f"duplicate_action: {name}({args_txt}) was already sent {streak - 1} time(s) in a row "
+                "while the screenshot has not changed, so it was NOT executed again. "
+                "Try different coordinates or another tool; use wait/ask_user/finish if stuck."
+            ),
+            "repeat_count": streak,
+            "screenshot_unchanged_steps": self._same_frame_steps,
+        }
+        self._log({
+            "event": "loop_guard",
+            "tool": name,
+            "args": args,
+            "repeat": streak,
+            "same_frame_steps": self._same_frame_steps,
+        })
+        if streak == REPEAT_ALLOW + 1:
+            self._emit("banner", {
+                "kind": "warn",
+                "text": (
+                    f"ตรวจพบการสั่ง {name} ซ้ำโดยภาพไม่เปลี่ยน — ปฏิเสธการเรียกซ้ำและแจ้งโมเดลให้เปลี่ยนวิธี"
+                ),
+            })
+        if streak >= LOOP_PAUSE_AFTER and self._pause_requested is None:
+            self._pause_requested = "model_loop"
+            self._pause_message = f"โมเดลสั่ง {name} ซ้ำ {streak} ครั้งโดยภาพไม่เปลี่ยน — หยุดชั่วคราว"
+        return result
 
     # ------------------------------------------------------------------ tool dispatch
     def _execute_tool_call(self, name: str, args: Any) -> tuple[dict | None, tuple[str, str] | None]:

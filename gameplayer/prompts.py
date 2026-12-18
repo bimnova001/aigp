@@ -159,6 +159,9 @@ def build_system_prompt(profile: Profile, config: AppConfig) -> str:
         "If you just need more time, call wait(seconds).",
         "- Text replies are shown to the user. Keep them short. Always include parameters that are marked required.",
         "- If a tool result returns ok=false, read the error and correct your call instead of repeating it.",
+        "- If the screenshot stays unchanged, your last action had no visible effect: do not repeat it — change "
+        "the coordinates/direction or use another tool. An identical action is rejected with 'duplicate_action' "
+        "after 2 tries while the screenshot is unchanged, and the job auto-pauses after 5 consecutive repeats.",
         "",
         "SAFETY AND SCOPE:",
         "- Operate only inside the game window. Never try to switch windows, open system menus or type system shortcuts. "
@@ -242,8 +245,14 @@ def format_state_text(
     intents: list[ActiveIntentInfo],
     events: list[dict[str, Any]],
     instructions: list[str],
+    stalled_steps: int = 0,
 ) -> str:
     lines = [f"t={format_elapsed(active_elapsed)} | step {step} | goal: {goal}"]
+    if stalled_steps >= 2:
+        lines.append(
+            f"WARNING: the screenshot has not changed for {stalled_steps} steps — your recent actions had no "
+            "visible effect. Do not repeat the same action; change position/tool or ask_user/finish."
+        )
     if intents:
         lines.append("Active intents:")
         for it in intents:

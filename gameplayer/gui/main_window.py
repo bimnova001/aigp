@@ -65,6 +65,7 @@ class MainWindow(
         self._ollama_ok = False
         self._windows: list[WindowInfo] = []
         self._orch: Orchestrator | None = None
+        self._topmost_guard: Any = None
         self._client: OllamaClient | None = None
         self._capture: Any = None
         self._hotkey: GlobalHotkey | None = None
@@ -337,12 +338,10 @@ class MainWindow(
         save_config(self.config_path, self.cfg)
 
     def _apply_always_on_top(self) -> None:
+        # Keep the app visible above the game even while a job runs so the user
+        # can see live status (TopmostClickGuard lowers it only for the instant
+        # a mouse button is down, so the AI's clicks still reach the game).
         want = bool(self.cfg.always_on_top or self._compact_mode)
-        # While a job runs the game must sit above this window: an always-on-top
-        # app covering the game swallows the AI's clicks, which both leaves the
-        # game untouched and steals focus (instant focus_lost pause).
-        if self._orch is not None:
-            want = False
         has_flag = bool(self.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
         if has_flag == want:
             return

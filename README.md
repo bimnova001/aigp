@@ -93,7 +93,7 @@ ollama list
    - **Profile**: pick `Minecraft` or `Generic` (the app suggests a profile from the selected window's process/title).
    - **Game window**: pick the target window from the dropdown (↻ refreshes) **or click its preview card in the open-window filmstrip above the preview**. Start is disabled until one is selected.
    - **Model**: pick a model with vision + tools (↻ refreshes; you can also type a name and press ↻).
-   - **📌 Always on top**: toggle pinning (on by default).
+   - **📌 Always on top**: toggle pinning (on by default). The app stays pinned during a job; its click guard lowers it only for the instant of each injected mouse event so clicks still land on the game.
    - **Compact mode**: shrink the window for single-monitor play.
 4. Type a **goal** in the middle field, e.g. `Find 3 trees and build a shelter` or `Walk forward for 3 seconds, then stop`.
 5. Press **Start** → a 3-2-1 countdown banner appears ("hands off the mouse/keyboard"); press **Cancel** during the countdown to abort.
@@ -132,9 +132,10 @@ Every edit is saved immediately to `config.json` / `profiles/<id>.json` (no Save
 
 - **Compact mode** (button or `compact_mode` in config) hides the settings tabs, step log and goal row, leaving a small preview + status + time + intent chips + latest action + 1–2 lines of model text + [Pause/Resume] [Cancel] [Expand]. Default size is about 420×340.
 - Compact mode **forces always-on-top** and remembers a separate geometry (`window_geometry` / `compact_geometry`, base64 of `saveGeometry()`).
-- **While a job is running the app drops always-on-top** and hands the foreground back to the game. Otherwise the pinned app window would cover part of the game, swallow the AI's mouse clicks (tools report success but nothing happens in the game) and steal focus, causing an instant `focus_lost` pause. When the job ends the configured always-on-top state is restored.
-- **Just watching does not stop the game** — the game pauses only when the app actually takes focus (you click it).
-- With **WGC** capture (the default), the pinned app window is **not** included in what the model sees. If capture falls back to **mss** (desktop copy), the app window can appear in the screenshot — the app warns you at start.
+- **The app stays always-on-top while a job runs**, so you can watch the live status on top of the game. To keep the pinned window from covering the game or swallowing the AI's mouse clicks, a **click guard** briefly lowers the app to the bottom of the z-order only for the instant a mouse button down/up, wheel or scroll is injected (using `SetWindowPos` without activation, so the game keeps focus), then immediately restores it to the topmost band. Between clicks the app is visible above the game; the game pauses only when you actually click the app yourself (`focus_lost`). Job cleanup force-restores topmost.
+- **Just watching does not stop the game** - the game pauses only when the app actually takes focus (you click it).
+- With **WGC** capture (the default), the pinned app window is **not** included in what the model sees. If capture falls back to **mss** (a copy of the visible desktop), the app is briefly lowered around each grab so the app window does not leak into the screenshot either; other windows covering the game still can, and the app warns you at start.
+- **Window gallery thumbnails** (the filmstrip above the preview) are captured from the target window itself - `PrintWindow` first, then a brief WGC session, mss only as a last resort - so an always-on-top app window never shows up in them.
 
 ## Tools exposed to the model
 
@@ -196,6 +197,12 @@ That is **16 tools** for generic profiles; the `minecraft` profile adds `mc_spri
 | `runs_to_keep` | `20` | Run folders kept (older ones are pruned) |
 | `always_on_top` / `compact_mode` | `True` / `False` | Pin window / start compact |
 
+### Loop guard and repeated actions
+- The orchestrator fingerprints each action (`tool + normalized args`) and each screenshot (a tolerant 16x16 grayscale signature).
+- If the screenshot has **not changed**, the same identical action is allowed **twice in a row**; from the **third** consecutive attempt it is **not executed**: the tool returns `ok: false` with `error: "duplicate_action: ..."` (plus `repeat_count` and `screenshot_unchanged_steps`) so the model can try different coordinates or another tool.
+- After **5 consecutive identical repeats** while the frame stays unchanged, the job auto-pauses with reason `model_loop` (`PAUSED — model loop`) and a warning banner; press **Resume** to clear the streak and continue, or **Cancel**.
+- Once the screenshot has been unchanged for 2 or more steps, the state text sent to the model includes a `WARNING` that its recent actions had no visible effect. Changing the action/args or any real change in the frame resets the streak. `wait`, `finish`, `ask_user`, `stop`, `stop_all` are never treated as repeats.
+
 ### Failure behavior
 - **Ollama unreachable / no model / no vision+tools** → Start is disabled and the Ollama label explains why.
 - **3 consecutive text-only turns or tool errors** → pause (`PAUSED — model idle` / `model error`) with an explanatory banner.
@@ -204,6 +211,7 @@ That is **16 tools** for generic profiles; the `minecraft` profile adds `mc_spri
 - **Focus lost** → immediate `release_all` + `PAUSED — focus lost`.
 - **HTTP timeout** → counted as an error and retried; 3 in a row pauses the job.
 - **Intent hits its cap** → intent closed and an `expired` event is shown to the model next turn.
+- **Model loops on one action with an unchanged screenshot** → rejected with `duplicate_action` feedback, then `PAUSED — model loop` (see Loop guard above).
 
 ### Known limitations
 - **Anti-cheat / online games**: input may be blocked or the account banned; the app does not evade anything.
@@ -220,8 +228,9 @@ That is **16 tools** for generic profiles; the `minecraft` profile adds `mc_spri
 | `Ollama ✗` or Start disabled because of the model | Check that Ollama is running and `http://127.0.0.1:11434/api/tags` responds; verify the model name; press ↻ |
 | `(no vision/tools)` suffix | The model lacks image or tool-calling support — use e.g. `qwen3.5:4b` |
 | `Cannot capture the game window` | Exclusive fullscreen → use Windowed/Borderless; minimized → restore; game runs elevated → run the app as Administrator; if WGC is unavailable the app falls back to mss (window must be visible) |
-| The model's view contains the app window | mss fallback is in use — move/shrink the app window, or use WGC (Windows 10 2004+/11) |
-| Keys/mouse do not reach the game | Run as Administrator (the game is more privileged); make sure the game has focus; avoid exclusive fullscreen |
+| The model's view contains the app window | With WGC this does not happen. On the mss fallback the app is lowered around each grab, so the app itself is excluded too; other windows on top of the game can still appear - move them away or use WGC (Windows 10 2004+/11) |
+| Keys/mouse do not reach the game | Run as Administrator (the game is more privileged); make sure the game has focus; avoid exclusive fullscreen; if an always-on-top app overlaps the game its click guard lowers it for each click - keep the game window visible around it |
+| Model keeps sending the same click, then pauses with `model loop` | The loop guard rejected identical repeats while the screenshot did not change; press Resume (the streak resets) after moving the game state, or refine the goal / add an instruction; turning `grid_overlay` on helps the model pick different coordinates |
 | F9 does nothing | A warning banner at start means the hook could not be installed or the key is unknown — use the in-app Cancel or pick another key |
 | The game pauses when you click the app | By design: focus loss = auto-pause + key release; press Resume |
 | Thai text shows as `?` in the console | Console codepage only — `run.jsonl` / `summary.json` are valid UTF-8 (open with an editor or `Get-Content -Encoding utf8`) |
@@ -290,7 +299,8 @@ gameplayer/
   profiles.py          # Profile, ProfileStore (import/export), BUILTIN_PROFILES, DEFAULT_BINDINGS
   winapi.py            # Win32 ctypes: windows, processes, foreground, DPI, hotkey VK
   input_backend.py     # SendInputBackend, DryRunInputBackend
-  capture.py           # WGCCapture, MssCapture, make_capture
+  input_guard.py       # TopmostClickGuard, GuardedInputBackend, GuardedCapture
+  capture.py           # WGCCapture, MssCapture, make_capture, grab_window_thumbnail (PrintWindow -> WGC -> mss)
   imaging.py           # process_frame (resize + grid overlay + JPEG)
   ollama.py            # OllamaClient (streamed /api/chat, /api/tags, /api/show, cancel)
   prompts.py           # system prompt, tool schemas, state text, Conversation

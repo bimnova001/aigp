@@ -10,7 +10,12 @@ from typing import Callable
 from PIL import Image
 
 from .models import Frame, Rect
-from .winapi import client_rect_on_screen, extended_frame_bounds
+from .winapi import (
+    client_rect_on_screen,
+    extended_frame_bounds,
+    is_window,
+    print_window_client_bgra,
+)
 
 
 class CaptureError(RuntimeError):
@@ -63,21 +68,77 @@ class MssCapture(CaptureBackend):
         return None
 
 
-def grab_window_thumbnail(hwnd: int, max_size: tuple[int, int] = (160, 90)) -> Image.Image | None:
-    """Best-effort thumbnail of a window's client area (visible windows only).
+def _image_from_bgra(raw: bytes, width: int, height: int) -> Image.Image:
+    return Image.frombytes("RGB", (width, height), raw, "raw", "BGRX", 0, 1)
 
-    Uses the mss screen copy, so an occluding window can appear in the
-    thumbnail; the gallery is for picking a target, the live preview (WGC)
-    is the accurate view during a run.
-    """
-    capture = MssCapture(hwnd)
+
+def _is_blank_thumbnail(image: Image.Image) -> bool:
+    """True for all-black / all-white images (PrintWindow failed to draw)."""
     try:
-        frame = capture.grab()
+        extrema = image.getextrema()
+    except Exception:
+        return False
+    return all(lo == hi == 0 for lo, hi in extrema) or all(lo == hi == 255 for lo, hi in extrema)
+
+
+def _thumbnail_via_printwindow(hwnd: int) -> Image.Image | None:
+    printed = print_window_client_bgra(hwnd)
+    if not printed:
+        return None
+    raw, width, height = printed
+    try:
+        image = _image_from_bgra(raw, width, height)
+    except Exception:
+        return None
+    return None if _is_blank_thumbnail(image) else image
+
+
+def _thumbnail_via_wgc(hwnd: int) -> Image.Image | None:
+    capture = None
+    try:
+        capture = WGCCapture(hwnd)
+        return capture.grab().image.copy()
     except Exception:
         return None
     finally:
-        capture.close()
-    image = frame.image.copy()
+        if capture is not None:
+            try:
+                capture.close()
+            except Exception:
+                pass
+
+
+def grab_window_thumbnail(hwnd: int, max_size: tuple[int, int] = (160, 90)) -> Image.Image | None:
+    """Best-effort thumbnail of a window's own client area.
+
+    Prefers PrintWindow (fast, render-full-content) then a brief WGC session,
+    both of which capture the target window itself, so an always-on-top app or
+    other window covering the target never leaks into the thumbnail. mss is
+    only a last resort for windows neither method can render.
+    """
+    try:
+        hwnd = int(hwnd)
+    except (TypeError, ValueError):
+        return None
+    if hwnd <= 0 or not is_window(hwnd):
+        return None
+    image: Image.Image | None = None
+    for getter in (_thumbnail_via_printwindow, _thumbnail_via_wgc):
+        try:
+            image = getter(hwnd)
+        except Exception:
+            image = None
+        if image is not None and image.width > 0 and image.height > 0:
+            break
+    if image is None:
+        capture = MssCapture(hwnd)
+        try:
+            frame = capture.grab()
+        except Exception:
+            return None
+        finally:
+            capture.close()
+        image = frame.image.copy()
     image.thumbnail(max_size)
     return image
 

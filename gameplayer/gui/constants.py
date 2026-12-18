@@ -20,6 +20,7 @@ REASON_TEXT = {
     "capture_failed": "จับภาพไม่ได้",
     "model_error": "โมเดลผิดพลาด",
     "model_idle": "โมเดลไม่สั่งการ",
+    "model_loop": "โมเดลสั่งซ้ำโดยภาพไม่เปลี่ยน",
 }
 DONE_TEXT = {
     "finished": "เสร็จสิ้น",

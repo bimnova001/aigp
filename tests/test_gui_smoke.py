@@ -637,7 +637,7 @@ def test_profile_export_and_import_buttons(window, tmp_path, monkeypatch):
     window.close()
 
 
-def test_always_on_top_is_dropped_while_job_runs(window, monkeypatch):
+def test_always_on_top_stays_while_job_runs(window, monkeypatch):
     import gameplayer.gui.job_ui as jobmod
     from gameplayer.config import AppConfig
     from gameplayer.profiles import Profile
@@ -696,8 +696,21 @@ def test_always_on_top_is_dropped_while_job_runs(window, monkeypatch):
         "config": AppConfig(dry_run=True, stop_hotkey_enabled=False),
     }
     window._launch_job(pending)
-    assert flags_at_restore == [False]
-    assert bool(window.windowFlags() & top) is False
+    # the app must remain visible above the game while the job runs
+    assert flags_at_restore == [True]
+    assert bool(window.windowFlags() & top) is True
     window._cleanup_job()
     assert bool(window.windowFlags() & top) is True
+    # the click guard restores topmost on cleanup if it was left lowered
+    class FakeGuard:
+        restored = 0
+
+        def force_restore(self):
+            self.restored += 1
+
+    guard = FakeGuard()
+    window._topmost_guard = guard
+    window._cleanup_job()
+    assert guard.restored == 1
+    assert window._topmost_guard is None
     window.close()

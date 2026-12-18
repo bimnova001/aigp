@@ -11,6 +11,7 @@ from ..capture import CaptureError, make_capture
 from ..config import AppConfig
 from ..hotkey import GlobalHotkey, hotkey_vk
 from ..input_backend import DryRunInputBackend, SendInputBackend
+from ..input_guard import GuardedCapture, GuardedInputBackend, TopmostClickGuard
 from ..ollama import OllamaClient
 from ..orchestrator import Orchestrator
 from ..profiles import Profile
@@ -197,7 +198,20 @@ class JobMixin:
             self._update_controls()
             return
 
-        input_backend = DryRunInputBackend() if cfg.dry_run else SendInputBackend()
+        input_backend: Any = DryRunInputBackend() if cfg.dry_run else SendInputBackend()
+        guard: TopmostClickGuard | None = None
+        if cfg.always_on_top or self._compact_mode:
+            try:
+                app_hwnd = int(self.winId())
+                if app_hwnd:
+                    guard = TopmostClickGuard(app_hwnd)
+                    if not cfg.dry_run:
+                        input_backend = GuardedInputBackend(input_backend, guard)
+                    if getattr(capture, "kind", "") == "mss":
+                        capture = GuardedCapture(capture, guard)
+            except Exception:
+                guard = None
+                input_backend = DryRunInputBackend() if cfg.dry_run else SendInputBackend()
         client = OllamaClient(cfg.ollama_url, float(cfg.request_timeout_s))
         foreground = RealForeground()
 
@@ -227,14 +241,16 @@ class JobMixin:
         )
 
         self._orch = orch
+        self._topmost_guard = guard
         self._client = client
         self._capture = capture
         self._hotkey = hotkey
         self._answer_pending = False
         self._pending_question = None
         self._current_state = "idle"
-        # Drop always-on-top before handing focus back to the game so our
-        # window cannot cover the target area and eat the AI's clicks.
+        # The app stays visible on top while the job runs; TopmostClickGuard
+        # briefly lowers it only while the executor holds a mouse button so the
+        # click reaches the game underneath instead of being swallowed by us.
         self._apply_always_on_top()
         self.step_log.clear_log()
         self._step_frames.clear()
@@ -274,7 +290,7 @@ class JobMixin:
             warnings.append(hotkey_warning)
         if getattr(capture, "kind", "") == "mss" and (cfg.always_on_top or self._compact_mode):
             warnings.append(
-                "ใช้ mss จับภาพ: หน้าต่างแอปที่อยู่บนสุดอาจติดไปในภาพที่ AI เห็น — ควรย่อหรือย้ายหน้าต่างแอปไปด้านข้าง"
+                "ใช้ mss จับภาพหน้าจอ (WGC ไม่พร้อม): ภาพอาจมีหน้าต่างอื่นที่บังเกมอยู่ — ควรย้ายหน้าต่างอื่นออกจากเกม"
             )
         if warnings:
             self.banner.show_banner("warn", " | ".join(warnings))
@@ -288,6 +304,13 @@ class JobMixin:
         if orch is not None:
             try:
                 orch.shutdown()
+            except Exception:
+                pass
+        guard = getattr(self, "_topmost_guard", None)
+        self._topmost_guard = None
+        if guard is not None:
+            try:
+                guard.force_restore()
             except Exception:
                 pass
         hotkey = self._hotkey
